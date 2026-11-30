@@ -422,6 +422,10 @@ global filament_load_failed = false
 ; filament/on-config.g (from the machine-generated config.g).
 ; Sized explicitly because globals load before tools exist.
 global filament_load_pending = vector(2, false)
+; per-tool print temperature of the old filament's rest after an empty spool, 0 = none: set
+; by maintenance/change-filament right before its M703, consumed by filament/load-procedure.g,
+; which pushes the rest through the extruder gear before the new filament is fed.
+global filament_rest_temp = vector(2, 0)
 ; legacy shim: load.g files generated before 2026-07 still set this flag. Nothing
 ; consumes it anymore (the watchdog flags such profiles for repair), but it must
 ; exist so an old load.g does not hard-error with "unknown variable".

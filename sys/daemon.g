@@ -259,8 +259,9 @@ while state.status != "halted" && global.daemon_reload == false
       set global.idle_heater_cutoff_done[iterations] = 0x55555555
 
   if global.filament_load_failed == true && move.extruders[0].filament != ""
-    ; the physical unload already ran in filament/load-procedure.g's error paths (all of
-    ; them call filament/unload-procedure.g, which sets filament_unload_done) - so just
+    ; the physical unload already ran in filament/load-procedure.g's error paths (they
+    ; call filament/unload-procedure.g, which sets filament_unload_done; a load that timed
+    ; out with nothing fed sets it without an unload) - so just
     ; drop the assignment: M702 P0 clears the loaded-filament name WITHOUT running
     ; unload.g, so it cannot block the daemon
     M702 P0

@@ -18,6 +18,12 @@
 ; 0:/filaments - and holds every profile with a temps.g. "Anderes Profil" takes the name
 ; of one the list does not know yet (created before the index existed, or copied onto the
 ; machine) and adds it to the index. "Nur entladen" is offered when something is loaded.
+; When something is loaded the flow first asks whether the spool ran out: then the end of
+; the filament has run past the filament monitor and sits in the extruder in the chamber,
+; where an unload would pull it back up the tube and out of reach. Nothing is unloaded then:
+; the assignment is dropped without unload.g (M702 P0), and filament/load-procedure.g pushes
+; the rest through the extruder gear at the old material's temperature (filament_rest_temp)
+; before it asks for the new filament, which then goes in up to the gear.
 ; Both profiles are regenerated before M702 and M701 (filament-profile/regenerate.g, as
 ; tpost0.g does on a tool change): a profile generated before 3.7 would otherwise load
 ; through the forwarding files, one macro level deeper - and this flow already runs one
@@ -52,13 +58,50 @@ var loaded = move.extruders[var.extruder].filament
 if var.loaded == null
   set var.loaded = ""
 
+; asked first, before anything heats or moves: an empty spool is not unloaded (header).
+; Preselected while a job is paused, the usual reason for a filament change mid-print.
+var empty = false
+var residue_temp = 0       ; the old profile's unload temperature, for last_filament_temp
+var rest_temp = 0          ; its print temperature, to push the rest out at
+if var.loaded != ""
+  ;; {% if state.messageBox %}{{ state.messageBox.message }}{% endif %}
+  ;;
+  ;; Läuft die Spule leer, läuft das Ende des Filaments am Filamentsensor vorbei und steckt danach
+  ;; im Extruder. Entladen lässt es sich von dort kaum. **Spule leer** entlädt nicht: Die Maschine
+  ;; drückt den Rest durch die Düse, danach führen Sie das neue Filament bis zum Extruder ein.
+  ;; **Entladen und wechseln** zieht das alte Filament zuerst heraus.
+  M291 R"Spule leer?" P{"T" ^ var.tool ^ ": " ^ var.loaded ^ ". Spule leer? Dann kein Entladen - der Rest wird durch die Düse gedrückt."} S4 K{"Spule leer","Entladen und wechseln"} F{(state.status == "paused") ? 0 : 1} J2
+  if result != 0
+    echo "Error: filament change cancelled"
+    M99
+  set var.empty = (input == 0)
+
+if var.empty
+  ; the rest in the extruder is the old material. filament/load-procedure.g pushes it out at
+  ; its print temperature (rest_temp) and decides on last_filament_temp whether to load at
+  ; 280 °C for what stays in the melt zone. unload-procedure.g records the old profile's
+  ; unload temperature there (on-unload.g: unload, 0 = active); without an unload this flow
+  ; records it, below once the load is chosen. A profile without valid temperatures would
+  ; fail the unload as well (on-unload.g), so it is refused here. rest_temp > 0 implies
+  ; residue_temp > 0.
+  set global.filament_temp_active = 0
+  set global.filament_temp_unload = 0
+  if fileexists("0:/filaments/" ^ var.loaded ^ "/temps.g")
+    M98 P{"0:/filaments/" ^ var.loaded ^ "/temps.g"}
+  set var.residue_temp = (global.filament_temp_unload > 0) ? global.filament_temp_unload : global.filament_temp_active
+  set var.rest_temp = max(global.filament_temp_active, global.filament_temp_unload)
+  if var.rest_temp <= 0
+    M291 R"Profil ohne Temperaturen" P{"Profil '" ^ var.loaded ^ "' hat keine gültige temps.g. Profil mit dem Makro repair-filament-profile reparieren."} S2
+    echo "Error: filament profile '" ^ var.loaded ^ "' has no valid temps.g"
+    M99
+
 ; the choice: every loadable profile, then "Anderes Profil" and, when something is
-; loaded, "Nur entladen"; the loaded profile is preselected
+; loaded and the spool is not empty, "Nur entladen"; the loaded profile is preselected
 M98 P"0:/sys/meltingplot/filament-profile/read-index.g"
 var names = global.filament_profiles
 var other = #var.names
 var labels = var.names ^ vector(1, "Anderes Profil …")
-if var.loaded != ""
+if var.loaded != "" && !var.empty
   set var.labels = var.labels ^ vector(1, "Nur entladen")
 var preset = 0
 while iterations < #var.names
@@ -70,7 +113,7 @@ while iterations < #var.names
 ;;
 ;; Die Liste entspricht den Filamentprofilen auf der Maschine. **Anderes Profil** fragt nach dem
 ;; Namen eines Profils, das hier fehlt. **Nur entladen** nimmt das Filament heraus, ohne neues
-;; zu laden.
+;; zu laden (nicht bei leerer Spule).
 M291 R"Material wählen" P{"Welches Material laden Sie in T" ^ var.tool ^ "?"} S4 K{var.labels} F{var.preset} J2
 if result != 0             ; J2 leaves input undefined - result must be tested right here
   echo "Error: filament change cancelled"
@@ -92,7 +135,7 @@ elif input == var.other
     M99
   M98 P"0:/sys/meltingplot/filament-profile/store-index.g" S{var.name}
 
-if var.loaded != ""
+if var.loaded != "" && !var.empty
   ;; > Düse wird heiß. Nicht in den Bauraum greifen.
   ;;
   ;; Die Düse heizt auf die Entladetemperatur, dann zieht die Maschine das alte Filament zurück.
@@ -118,22 +161,44 @@ if var.loaded != ""
     M99
 
 if var.name != ""
+  var rest_note = var.empty ? ", der Rest des alten Filaments wird durchgedrückt" : ""
   ;; > Düse wird heiß. Nicht in den Bauraum greifen.
   ;;
-  ;; Die Düse heizt auf die Temperatur des neuen Materials. Danach fragt die Maschine nach Düse
-  ;; und Spule, Sie führen das Filament ein, und sie fördert es selbstständig bis zur Düse.
+  ;; Die Düse heizt auf die Temperatur des neuen Materials. Bei leerer Spule drückt die Maschine
+  ;; zuerst den Rest des alten Filaments durch die Düse. Danach fragt sie nach Düse und Spule,
+  ;; Sie führen das Filament ein, und sie fördert es selbstständig bis zur Düse.
   ;; {% if state.currentTool >= 0 %}{% set h = heat.heaters[tools[state.currentTool].heaters[0]] %}
   ;; Düse: **{{ h.current | round }} °C** von {{ h.active | round }} °C{% endif %}
-  M291 R"Filament wird geladen" P"Die Düse heizt auf, danach wird das neue Filament eingefördert. Düse wird heiß - nicht in den Bauraum greifen." S1 T3600
+  M291 R"Filament wird geladen" P{"Die Düse heizt auf" ^ var.rest_note ^ ", danach wird das neue Filament eingefördert. Düse wird heiß - nicht in den Bauraum greifen."} S1 T3600
   T{var.tool}                ; no-op when the unload above selected it already
   if state.currentTool != var.tool
     if state.messageBox != null
       M292
     echo "Error: tool " ^ var.tool ^ " could not be selected"
     M99
+  if var.empty
+    ; empty spool: no physical unload. Record the rest's temperature as unload-procedure.g
+    ; would, then drop the assignment without running unload.g - M702 P0 (RRF
+    ; GCodes::UnloadFilament: P0 skips the macro, the filament is unassigned anyway; daemon.g
+    ; does the same after a failed load). Without it M701 of the same name does nothing
+    ; ("already loaded") and of another name refuses. filament_unload_done keeps daemon.g's
+    ; watchdog from reporting the name -> "" change as an unload.g without the standard line;
+    ; filament_load_dispatched is cleared as daemon.g clears it on that change, which it may
+    ; miss between here and M701, so the check below cannot pass on the earlier load.
+    set global.last_filament_temp = var.residue_temp
+    echo >"0:/sys/generated/last-filament-temp.g" "set global.last_filament_temp = " ^ global.last_filament_temp
+    set global.filament_unload_done = true
+    M702 P0
+    set global.filament_load_dispatched = ""
   M98 P"0:/sys/meltingplot/filament-profile/regenerate.g" S{var.name}
   M701 S{var.name}
+  ; the rest's temperature makes filament/load-procedure.g (run by M703) push it out first;
+  ; set only now, and cleared after M703 in case no load consumed it, so no later load
+  ; purges a rest that is not there
+  if var.empty
+    set global.filament_rest_temp[var.tool] = var.rest_temp
   M703
+  set global.filament_rest_temp[var.tool] = 0
   ; filament/on-config.g records the dispatched load before it starts it, a failed load
   ; raises filament_load_failed at its end and daemon.g then drops the assignment - any of
   ; the three says the filament is not in
@@ -151,7 +216,7 @@ if state.status == "paused"
 
 if state.messageBox != null
   M292
-echo "Filament change on T" ^ var.tool ^ " finished: " ^ ((var.name == "") ? "unloaded" : var.name)
+echo "Filament change on T" ^ var.tool ^ " finished: " ^ ((var.name == "") ? "unloaded" : (var.name ^ (var.empty ? " (empty spool, rest pushed through)" : "")))
 
 ; the flow reached its goal - the CHX 350 UI reports it completed (CLAUDE.md, "Completion")
 echo ";; Completed"
