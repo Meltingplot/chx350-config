@@ -18,11 +18,15 @@
 ; The filament stays loaded. Every print end, pause and load leaves it retracted by
 ; 12.5-12.7 mm; another 20 mm pull it out of the melt zone into the water-cooled cold zone,
 ; so nothing runs out of the open heater block. After the swap the distance actually pulled
-; is fed back, the empty new nozzle is filled with a purge at pause.g's park position (where
+; is fed back, the new nozzle is filled with a purge at pause.g's park position (where
 ; the MFM recovery purges, off the part) and the filament is retracted 12.5 mm and the
 ; nozzle wiped, as at the end of a load - the state resume.g and the next print start
-; expect. The tool's own temperature setpoints are given back at the end: the swap sets
-; 285 C, and resume.g's T R1 heats to whatever the tool holds.
+; expect. A used nozzle still holds the material it last printed, which stays solid at a
+; colder filament's temperature (PA6 CF HT at 275 C in front of PLA at 215 C stopped the
+; extruder), so the operator says what it held: the fill purges at the hotter of the two
+; temperatures and cools to the print temperature only while it feeds. The tool's own
+; temperature setpoints are given back at the end: the swap sets 285 C, and resume.g's
+; T R1 heats to whatever the tool holds.
 ; The guided change heats and moves, so it needs automatic mode, and the operator works in
 ; the build chamber with a door open, which drops the machine to default mode (trigger4.g:
 ; heater off, no motion) - the nozzle is handled while it cools down. Before every heat-up
@@ -281,9 +285,49 @@ M98 P"0:/sys/meltingplot/hardware/confirm-nozzle-diameter.g" T{var.tool}
 M98 P"0:/sys/meltingplot/hardware/confirm-nozzle-type.g" T{var.tool}
 
 if var.guided && var.pulled > 0
+  ; what the new nozzle still holds: a used one keeps the material it last printed, which
+  ; stays solid at a colder filament's temperature - PA6 CF HT (275 C) in front of PLA
+  ; (215 C) stopped the extruder. The choice is every loadable profile
+  ; (filament-profile/read-index.g, as change-filament), between "Neu" and "Unbekannt".
+  ; "Unbekannt" purges at the swap temperature and is preselected: a wrong "Neu" leaves the
+  ; nozzle blocked, a wrong "Unbekannt" costs only time and filament.
+  M98 P"0:/sys/meltingplot/filament-profile/read-index.g"
+  var names = global.filament_profiles
+  var labels = vector(1, "Neu, unbenutzt") ^ var.names ^ vector(1, "Material unbekannt")
+
+  ;; {% if state.messageBox %}{{ state.messageBox.message }}{% endif %}
+  ;;
+  ;; Eine benutzte Düse enthält noch Reste des Materials, mit dem sie zuletzt gedruckt hat. Wurde
+  ;; es heißer verarbeitet als das geladene Filament, bleibt der Rest bei dessen Temperatur fest,
+  ;; und der Extruder kann das Filament nicht durchschieben.
+  ;;
+  ;; - **Neu, unbenutzt:** Die Düse wird bei Drucktemperatur gefüllt.
+  ;; - **Ein Material:** Ist es heißer als das geladene, spült die Maschine den Rest bei seiner
+  ;;   Temperatur aus und lässt die Düse erst beim Fördern auf Drucktemperatur abkühlen.
+  ;; - **Material unbekannt:** wie oben, bei 285 °C.
+  M291 R"Rest in der neuen Düse" P{"Womit hat die neue Düse an T" ^ var.tool ^ " zuletzt gedruckt? Der Rest eines heißeren Materials wird erst ausgespült."} S4 K{var.labels} F{#var.labels - 1} J2
+  if result != 0             ; J2 leaves input undefined - result must be tested right here
+    M98 P"0:/sys/meltingplot/hardware/cancel-nozzle-change.g" T{var.tool} A{var.tool_active} B{var.tool_standby} S"stopped before the new nozzle was filled: cancelled"
+    M99
+  var residue = input
+  ; the residue's temperature, 0 = nothing in it. A profile's temps.g is read as change-filament
+  ; reads the rest of an empty spool: the higher of print and unload temperature (temps.g is a
+  ; transfer channel: reset, run, copy - nothing in between). A profile without valid
+  ; temperatures counts as unknown.
+  var residue_temp = 0
+  if var.residue == #var.labels - 1
+    set var.residue_temp = var.swap_temp
+  elif var.residue > 0
+    set global.filament_temp_active = 0
+    set global.filament_temp_unload = 0
+    M98 P{"0:/filaments/" ^ var.names[var.residue - 1] ^ "/temps.g"}
+    set var.residue_temp = max(global.filament_temp_active, global.filament_temp_unload)
+    if var.residue_temp <= 0
+      set var.residue_temp = var.swap_temp
+
   ; fill the new nozzle at the print temperature: the tool's setpoint while a job is paused;
-  ; after a print finish.g leaves it at 0, then the profile's own temperature (temps.g is a
-  ; transfer channel: reset, run, copy - nothing in between), else the swap temperature
+  ; after a print finish.g leaves it at 0, then the profile's own temperature (temps.g, as
+  ; above), else the swap temperature. A hotter residue is purged at its own temperature.
   var prime_temp = var.tool_active
   if var.prime_temp < 160
     set global.filament_temp_active = 0
@@ -292,24 +336,34 @@ if var.guided && var.pulled > 0
     set var.prime_temp = global.filament_temp_active
   if var.prime_temp < 160
     set var.prime_temp = var.swap_temp
+  var fill_temp = max(var.prime_temp, var.residue_temp)
 
   M98 P"0:/sys/meltingplot/ce-declaration/operating-mode/wait-automatic.g"
   if global.result != 0
     M98 P"0:/sys/meltingplot/hardware/cancel-nozzle-change.g" T{var.tool} A{var.tool_active} B{var.tool_standby} S"stopped before the new nozzle was filled: machine not in automatic mode"
     M99
 
+  ; the box text, built here: a code line between the ;; block and its M291 would detach it
+  var note = "Die neue Düse wird bei " ^ round(var.prime_temp) ^ " °C gefüllt und gereinigt. Türen geschlossen halten."
+  if var.fill_temp > var.prime_temp
+    set var.note = "Der Rest in der Düse wird bei " ^ round(var.fill_temp) ^ " °C ausgespült, dann kühlt die Düse beim Fördern auf " ^ round(var.prime_temp) ^ " °C ab. Türen geschlossen halten."
+
   ;; ![Hineinfassen verboten](0:/sys/meltingplot/flows/img/iso7010-p015.webp)
   ;;
   ;; > Türen geschlossen halten. Nicht in den Bauraum greifen.
   ;;
-  ;; Die neue Düse ist leer. Der Druckkopf fährt an die Parkposition, die Düse heizt auf
-  ;; Drucktemperatur, dann schiebt die Maschine das Filament wieder vor, füllt die Düse, zieht es
-  ;; 12,5 mm zurück und reinigt die Düse – wie nach dem Laden.
+  ;; {% if state.messageBox %}**{{ state.messageBox.message }}**{% endif %}
+  ;;
+  ;; Der Druckkopf fährt an die Parkposition, die Düse heizt auf, dann schiebt die Maschine das
+  ;; Filament wieder vor und spült die Düse. Hält sie den Rest eines heißer verarbeiteten
+  ;; Materials, heizt sie auf dessen Temperatur und fördert danach weiter, bis die Düse auf
+  ;; Drucktemperatur abgekühlt ist – im Stillstand würde der Rest in der Düse erstarren. Zum
+  ;; Schluss zieht sie das Filament 12,5 mm zurück und reinigt die Düse – wie nach dem Laden.
   ;;
   ;; {% if state.currentTool >= 0 %}{% set h = heat.heaters[tools[state.currentTool].heaters[0]] %}
   ;; Düse jetzt **{{ h.current | round }} °C**{% if h.state == 'active' %}, Ziel **{{ h.active | round }} °C**{% endif %}{% endif %}
-  M291 R"Neue Düse wird gefüllt" P"Die neue Düse wird mit Filament gefüllt und gereinigt. Türen geschlossen halten." S1 T3600
-  M568 P{var.tool} S{min(var.prime_temp, heat.heaters[var.heater].max)} A2
+  M291 R"Neue Düse wird gefüllt" P{var.note} S1 T3600
+  M568 P{var.tool} S{min(var.fill_temp, heat.heaters[var.heater].max)} A2
   G90
   G1 X{move.axes[tools[var.tool].axes[0][0]].max - 5} Y{move.axes[1].min} F60000   ; pause.g's park position - the purge falls off the part
   M400
@@ -317,7 +371,26 @@ if var.guided && var.pulled > 0
   M17 E{var.extruder}                                ; activate tool board motor! bug in 3.6.1
   M83                                                ; relative extrusion
   G1 E{var.pulled} F300                              ; back to where the filament was before the swap
-  G1 E40 F120                                        ; fill the empty nozzle and purge
+  G1 E40 F120                                        ; fill the nozzle and purge what it held
+  ; purged hotter than the filament's own temperature: cool while feeding, as
+  ; filament/load-procedure.g does after a hot feed (kept inline: the load path already
+  ; nests deep). Cooled at a standstill, what is left of the residue froze in the nozzle in
+  ; front of the colder filament. Setpoint down and part fan on with the nozzle still hot,
+  ; 1 mm steps at 1 mm/s until it is within 3 C of the print temperature and at least 40 mm
+  ; went through; 150 mm caps it (a fan that does not cool). M116 settles the rest without
+  ; the fan; with P it waits while cooling as well. A paused job's fan speed comes back with
+  ; resume.g's M106 R1.
+  if var.fill_temp > var.prime_temp
+    M568 P{var.tool} S{min(var.prime_temp, heat.heaters[var.heater].max)} A2
+    M106 S255                                        ; the selected tool's part fan
+    while iterations < 40 || heat.heaters[var.heater].current > var.prime_temp + 3
+      if iterations >= 150
+        echo "Nozzle still at " ^ heat.heaters[var.heater].current ^ "C after 150 mm purge - cooling without feed"
+        break
+      G1 E1 F60
+      M400
+    M106 S0
+    M116 P{var.tool}
   G1 E-12.5 F180                                     ; retract as at the end of a load - resume.g and prime-nozzle.g expect it
   M400
   if move.axes[2].homed                              ; clean.g needs every axis homed
