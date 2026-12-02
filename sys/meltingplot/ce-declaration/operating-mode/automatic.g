@@ -16,12 +16,18 @@ M599 Z-1:-1 S0                                          ; clear keepout zone
 M400 ; dsf specific
 M302 P0 S160 R90                                        ; allow extrusion again
 
-M143 H0 S120 A0 ; revert to default value
-M143 H1 S300 A0 ; revert to default value
-
-if state.currentTool != -1
-  ; run /filaments/<filament name>/config.g
-  M703
+; Give every heater back the limit default.g found before it capped it at 50 C (globals,
+; heater_max_saved): config.g's limit or the filament's own from its config-override.g (e.g.
+; 350 C). Only a heater still at that cap: this file also runs in automatic mode
+; (reload-operating-mode.g after align-motors.g, at every Z homing), where the limit is right
+; already. A saved value that cannot be one (0 = nothing saved, or a corrupted global) gives
+; config.g's limit, as this file set before. No M703 for the filament's cap any more: it ran
+; the profile's config.g, and with a load pending the load, inside homez.g - RRF's 10 macro
+; frames overflowed (2026-12-02, tools/macro_depth.py).
+if heat.heaters[0].max <= 50
+  M143 H0 S{(global.heater_max_saved[0] > 50 && global.heater_max_saved[0] <= 120) ? global.heater_max_saved[0] : 120} A0
+if heat.heaters[1].max <= 50
+  M143 H1 S{(global.heater_max_saved[1] > 50 && global.heater_max_saved[1] <= 450) ? global.heater_max_saved[1] : 300} A0
 
 set global.machine_mode = "automatic"
 ; the hardened mirror last (globals, machine_mode_safe): trigger T3 restores the heaters when

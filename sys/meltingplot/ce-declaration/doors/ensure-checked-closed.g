@@ -16,4 +16,9 @@ while ("" ^ global.door_left_switch_checked) != "1431655765" || ("" ^ global.doo
   M118 P0 S"Warning: door check not confirmed on re-read - both doors must be opened once more"
   M291 P"Öffnen Sie <b>beide</b> Türen zum Druckraum einmal" R"Türkontrolle" S2
 
-M98 P"0:/sys/meltingplot/ce-declaration/doors/wait-closed.g"
+; then both doors closed - ce-declaration/doors/wait-closed.g, written out here: every homing
+; file and the filament load run this check, and the call cost a macro level on chains that
+; reach RRF's limit of 10 (2026-12-02, tools/macro_depth.py). Keep the two in step.
+set global.result = 0
+while (sensors.gpIn[2].value == 0 || sensors.gpIn[3].value == 0)
+  M291 P"Please close both doors and press ok!" S2

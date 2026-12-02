@@ -13,6 +13,10 @@
 ; codes. That is safe under the project rule: global.result is only valid immediately
 ; after the call that set it. Read it on the next line; never assume a value of yours
 ; survives an intervening call.
+;
+; filament-profile/calibration-key.g and filament-profile/find-calibration-file.g carry these
+; steps written out for D2 W0 (one macro level less on the filament load path): a change here
+; goes into both, or the calibration files of every profile get another name.
 
 if !exists(param.F)
   echo "format-number.g: missing F parameter"

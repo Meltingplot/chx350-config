@@ -125,9 +125,9 @@ EXCLUSIONS: tuple[Exclusion, ...] = (
                      "load-filament set it, neither below on-config.g (one tool: with T1 a "
                      "flag of the other tool could still be pending)"),
     Exclusion("sys/meltingplot/filament/on-config.g", "sys/meltingplot/filament/load-procedure.g",
-              ancestor="sys/config.g",
-              reason="globals.g declares filament_load_pending false at every boot, and "
-                     "nothing config.g runs sets it"),
+              ancestor="sys/tpost0.g",
+              reason="tpost0.g clears the tool's filament_load_pending before its M703, and "
+                     "nothing below a tool change runs M701"),
     Exclusion("sys/tpost0.g", "<pre-3.7 layout>/config.g",
               reason="tpost0.g regenerates the loaded profile (filament-profile/regenerate.g) "
                      "right before its M703"),
@@ -136,6 +136,14 @@ EXCLUSIONS: tuple[Exclusion, ...] = (
     Exclusion("macros/meltingplot/maintenance/change-filament", "<pre-3.7 layout>/load.g",
               reason="change-filament regenerates the profile before its M701 (the name has "
                      "a temps.g, so load.g is written too)"),
+    Exclusion("macros/meltingplot/calibration/nle", "sys/home*.g",
+              ancestor="sys/meltingplot/filament/load-procedure.g",
+              reason="load-procedure.g ends the load unless every axis homed after its own "
+                     "homing, and nothing in the load path unhomes an axis (no M18/M84)"),
+    Exclusion("sys/meltingplot/filament/unload-procedure.g", "sys/home*.g",
+              ancestor="sys/meltingplot/filament/load-procedure.g",
+              reason="load-procedure.g ends the load unless every axis homed after its own "
+                     "homing, and nothing in the load path unhomes an axis (no M18/M84)"),
     Exclusion("sys/meltingplot/filament/on-load.g", "sys/t*.g", ancestor="*/load.g",
               reason="M701 refuses without a selected tool (GCodes::LoadFilament), so "
                      "on-load.g selects T0 only when called from the console"),

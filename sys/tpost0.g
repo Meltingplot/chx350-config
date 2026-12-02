@@ -11,6 +11,15 @@ var current_filament = move.extruders[var.current_extruder].filament
 if var.current_filament != ""
   M98 P"0:/sys/meltingplot/filament-profile/regenerate.g" S{var.current_filament}
 
+; A load pending for this tool belongs to the M703 right after its M701 (DWC: T0 -> M701 ->
+; M703; change-filament and load-filament the same), never to a tool change: a flag still set
+; here is stale (an M701 without M703) and would start a whole filament load inside a job's
+; T0, a resume or a calibration's tool change, 3-7 macro levels too deep (tools/macro_depth.py
+; relies on this). Dropped with a warning; the load is repeated by hand.
+if global.filament_load_pending[var.current_tool]
+  M118 P0 S{"Warning: tool " ^ var.current_tool ^ " change drops a pending filament load (M701 without M703) - load the filament again"}
+  set global.filament_load_pending[var.current_tool] = false
+
 ; run /filaments/<filament name>/config.g
 M703
 

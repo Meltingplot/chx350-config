@@ -14,6 +14,22 @@ if move.axes[0].homed == false || move.axes[1].homed == false || move.axes[3].ho
 if move.axes[2].homed == false
   G28 Z;
 
+; The only homing of the load. A homing that failed ends the load here, before anything is
+; fed: below this file the NLE calibration and unload-procedure.g home an axis that is not
+; homed, and there that homing nests 4-7 macros deeper (homeall.g -> homez.g ->
+; align-motors.g -> ...) than RRF's 10 frames allow - on 2026-12-02 the load from
+; change-filament overflowed that way and was cut off half-way (tools/macro_depth.py relies
+; on this check: nothing below it homes). Nothing in the load path unhomes an axis.
+; Same exit as a load that fed nothing: heater off, no unload, the assignment dropped by
+; daemon.g (filament_load_failed) - no abort in the filament path.
+if !move.axes[0].homed || !move.axes[1].homed || !move.axes[2].homed || !move.axes[3].homed
+  M118 P0 S"Error: filament load stopped - the axes did not home. Check the homing, then load again."
+  M568 P{state.currentTool} A0
+  set global.filament_unload_done = true
+  set global.filament_load_failed = true
+  M400 ; sbc specific
+  M99
+
 ; the z-height must be hight enough to allow the cleaner to raise 50mm
 if move.axes[2].homed == true && move.axes[2].machinePosition < (move.axes[2].max - 55)
   G90 G1 Z{move.axes[2].max-55} F6000; raise printbed to the bottom to prevent damage while feeding filament
