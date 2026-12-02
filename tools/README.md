@@ -151,3 +151,63 @@ argument length limit see exactly the same text as before. Three consequences:
    `sys/generated/` (what the machine writes itself, see CLAUDE.md), and the
    machine-generated `filaments/*/config.g`. Exclude them with
    `-x 'sys/overrides/*' -x 'sys/generated/*'`.
+
+## macro_depth.py — macro nesting depth
+
+RRF runs every macro in a new stack frame of the channel that called it and
+refuses frame 11 (`MaxStackDepth = 10`, `Configuration.h`). In SBC mode it then
+aborts every file on that channel, so the machine stops half-way through
+whatever ran: an operating mode half switched, an axis not homed, heaters on
+(lab machine, 2026-12-02: a filament load with Z not homed ran the profile's
+`config.g` a second time through `homez.g` → `align-motors.g` →
+`reload-operating-mode.g` → `automatic.g` → `M703`). This tool finds such
+chains without a machine.
+
+```bash
+python3 tools/macro_depth.py                  # check this repository, exit 1 on findings
+python3 tools/macro_depth.py -v               # every chain, every entry point
+python3 tools/macro_depth.py --entry change-filament    # the chains of one entry point
+python3 tools/macro_depth.py --headroom 1     # keep one frame free
+python3 tools/macro_depth.py --drop automatic.g=config.g                  # what-if: without that call
+python3 tools/macro_depth.py --drop "=home@load-procedure.g"              # ... only below a file
+python3 tools/test_macro_depth.py             # the tests, including the repository check
+```
+
+It builds the call graph from the sources (not the deployed copies: `N` and
+`*` fields are stripped anyway) and counts the worst case, every branch of
+every `if`. A frame is pushed by `M98`, `M703`/`M701`/`M702` (the profile's
+`config.g`/`load.g`/`unload.g`, on every layout: the shipped profiles, the one
+`regenerate.g` writes, the pre-3.7 one with the forwarding files), `G28`
+(homing files), `G29` without `S`, `G32`, `T` (`tfree`/`tpre`/`tpost`), `M24`,
+`M25`, `M0`, `M501`, an `M<n>` with a `sys/M<n>.g`, and without a file by a
+blocking `M291` (`S2` and up) and `M120`. `M98.1` runs on another channel.
+
+| Finding | Level |
+|---|---|
+| An entry point whose deepest chain exceeds the limit, printed with depths | error |
+| The first call over the limit (the frame RRF refuses), one chain each | error |
+| A file entered a third time on one stack: nothing in the code stops the recursion | error |
+| `M98 P{…}` it cannot resolve and `EXPRESSION_TARGETS` does not list | error |
+| An entry of `EXCLUSIONS` that no longer applies | error |
+| `regenerate.g` writes no `M98` the parser recognises | error |
+| A file that runs a second time inside itself, stopped by the code | note |
+
+**What it assumes about state.** Nothing, except what the code proves: a call
+inside `if var.x` is skipped when `x` is false because the caller passed `C0`
+(`var standalone = exists(param.C) ? (param.C != 0) : true`, and variables
+built from it with `&&`), and `EXCLUSIONS` in the tool lists calls that cannot
+run in a given context, each with its proof (`M701` refuses without a tool,
+`tpost0.g` regenerates before its `M703`, `on-config.g` clears the load flag
+before it starts the load, …). A branch that only a failure reaches (a homing
+that did not home) still counts. The report's "strict" column leaves
+`EXCLUSIONS` out.
+
+**Entry points** at depth 1: every file under `macros/` (DWC's `M98`), every
+file directly in `sys/` (the firmware), the slicer's calls from a job file
+(`print_start`, `print_end`, `print/prepare.g`, `print/finish.g`,
+`timelapse/take-photo.g`), and DWC's filament menu (`M701`, `M702`, `M703`).
+
+**Not modelled:** a stack that holds frames before the entry point (a macro
+started from inside another one in some other way), the DSF side, and files
+that exist only on a machine beyond the profile layouts: such a file counts
+as one frame that calls nothing (`-v` lists them).
