@@ -410,7 +410,7 @@ global material_spool_weights = vector(0, 0) ; g net filament per usual spool si
 ; every loadable profile name, for the material choice of macro change-filament. RRF
 ; cannot list a directory, so filament-profile/read-index.g builds it on use from the
 ; profiles shipped with the config and sys/generated/filament-profiles.csv (the ones
-; created on the machine, filament-profile/store-index.g). Not read at boot.
+; created or found loaded on the machine, filament-profile/store-index.g). Not read at boot.
 global filament_profiles = vector(0, "")
 
 ; --- filament: load/unload state ----------------------------------------------

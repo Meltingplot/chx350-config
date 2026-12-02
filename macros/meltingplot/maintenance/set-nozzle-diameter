@@ -288,10 +288,11 @@ if var.guided && var.pulled > 0
   ; what the new nozzle still holds: a used one keeps the material it last printed, which
   ; stays solid at a colder filament's temperature - PA6 CF HT (275 C) in front of PLA
   ; (215 C) stopped the extruder. The choice is every loadable profile
-  ; (filament-profile/read-index.g, as change-filament), between "Neu" and "Unbekannt".
+  ; (the profile index with the loaded profiles added, filament-profile/store-index.g, as
+  ; change-filament), between "Neu" and "Unbekannt".
   ; "Unbekannt" purges at the swap temperature and is preselected: a wrong "Neu" leaves the
   ; nozzle blocked, a wrong "Unbekannt" costs only time and filament.
-  M98 P"0:/sys/meltingplot/filament-profile/read-index.g"
+  M98 P"0:/sys/meltingplot/filament-profile/store-index.g"
   var names = global.filament_profiles
   var labels = vector(1, "Neu, unbenutzt") ^ var.names ^ vector(1, "Material unbekannt")
 

@@ -14,10 +14,12 @@
 ; own filament menu takes: filament/on-unload.g and on-load.g heat, filament/on-config.g
 ; runs the physical load (filament/load-procedure.g), which asks for the nozzle and the
 ; spool at its feed prompt.
-; The material list comes from filament-profile/read-index.g - RRF cannot list
-; 0:/filaments - and holds every profile with a temps.g. "Anderes Profil" takes the name
-; of one the list does not know yet (created before the index existed, or copied onto the
-; machine) and adds it to the index. "Nur entladen" is offered when something is loaded.
+; The material list comes from the profile index - RRF cannot list 0:/filaments - and
+; holds every profile with a temps.g. filament-profile/store-index.g adds the profiles
+; loaded in the extruders to it first, so a profile created before the index existed is
+; offered once it is loaded. "Anderes Profil" takes the name of one the list does not
+; know yet (never loaded since, or copied onto the machine) and adds it to the index.
+; "Nur entladen" is offered when something is loaded.
 ; When something is loaded the flow first asks whether the spool ran out: then the end of
 ; the filament has run past the filament monitor and sits in the extruder in the chamber,
 ; where an unload would pull it back up the tube and out of reach. Nothing is unloaded then:
@@ -96,8 +98,9 @@ if var.empty
     M99
 
 ; the choice: every loadable profile, then "Anderes Profil" and, when something is
-; loaded and the spool is not empty, "Nur entladen"; the loaded profile is preselected
-M98 P"0:/sys/meltingplot/filament-profile/read-index.g"
+; loaded and the spool is not empty, "Nur entladen"; the loaded profile is preselected.
+; store-index.g builds the list (read-index.g) and adds the loaded profiles to it
+M98 P"0:/sys/meltingplot/filament-profile/store-index.g"
 var names = global.filament_profiles
 var other = #var.names
 var labels = var.names ^ vector(1, "Anderes Profil …")

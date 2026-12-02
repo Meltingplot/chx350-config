@@ -5,10 +5,11 @@
 ; so the names come from two lists:
 ; - the profiles shipped with the config, written out below. A profile added to or
 ;   removed from filaments/ in the repo is added to or removed from this list;
-; - the profiles created on the machine: one CSV line of quoted names in
+; - the profiles found on the machine: one CSV line of quoted names in
 ;   sys/generated/filament-profiles.csv, appended by filament-profile/store-index.g
-;   (macros create-filament-profile and repair-filament-profile, and the "Anderes
-;   Profil" choice of change-filament).
+;   (macros create-filament-profile and repair-filament-profile, the "Anderes Profil"
+;   choice of change-filament, and every profile loaded in an extruder when a material
+;   choice is shown). The material choices call store-index.g, which calls this file.
 ; Only names whose temps.g exists are kept. A profile deleted on the machine drops out,
 ; and one without temps.g (created in DWC, not yet repaired) could not be loaded anyway:
 ; filament/on-load.g refuses it.
