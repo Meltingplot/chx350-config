@@ -67,10 +67,19 @@ M915 Z R2 ; enable stall events again
 
 set global.sensorless_z_homing = 0xAAAAAAAA  ; a Z stall is an E-stop again
 
-M98 P"0:/sys/meltingplot/ce-declaration/reload-operating-mode.g"
+; Of the operating mode's settings this file changed only the Z stall reaction (M915 R; M913
+; is restored above): give back the mode's, default.g R2, automatic.g R0. No reload of the
+; operating mode: homing switches no mode, and automatic.g would overwrite the filament
+; profile's values and run its M703 inside every Z homing - inside a filament load that ran
+; past RRF's 10 macro frames (2026-12-02, tools/macro_depth.py). R2 stays unless automatic
+; mode reads twice (globals, "CONFIRMING"): a Z stall halts, the restrictive side.
+if ("" ^ global.machine_mode) == "automatic"
+  if ("" ^ global.machine_mode) != "automatic"
+    M118 P0 S"Warning: automatic mode not confirmed on re-read - Z stall reaction stays on"
+  else
+    M915 Z R0
 
-; aligned - set after the mode reload, as the last statement: its automatic.g runs M703 while
-; a tool is selected, and the profile's config.g leaves a path in global.result
-; (filament-profile/find-calibration-file.g). calibration/z-height read that string through
-; calibration/align-z-axis, compared it with 0 and stopped (2026-10-19).
+; aligned - the last statement, so no code above leaves its result for the caller
+; (calibration/z-height read a path from global.result through calibration/align-z-axis,
+; compared it with 0 and stopped, 2026-10-19).
 set global.result = 0

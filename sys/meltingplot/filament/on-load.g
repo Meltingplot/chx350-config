@@ -49,3 +49,7 @@ if heat.heaters[tools[state.currentTool].heaters[0]].current < heat.heaters[tool
   M116 P{state.currentTool} ; wait only when heating up (skip pointless cool-down wait)
 
 set global.filament_load_pending[state.currentTool] = true
+; the M703 after this M701 comes on this channel and has to start the load: an entry an
+; aborted automatic.g left set must not hold it back (globals, filament_config_only)
+if state.thisInput < #global.filament_config_only
+  set global.filament_config_only[state.thisInput] = false

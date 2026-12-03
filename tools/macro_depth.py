@@ -125,6 +125,12 @@ EXCLUSIONS: tuple[Exclusion, ...] = (
                      "load-filament set it, neither below on-config.g (one tool: with T1 a "
                      "flag of the other tool could still be pending)"),
     Exclusion("sys/meltingplot/filament/on-config.g", "sys/meltingplot/filament/load-procedure.g",
+              ancestor="sys/meltingplot/ce-declaration/operating-mode/automatic.g",
+              reason="automatic.g sets filament_config_only[state.thisInput] around its M703, "
+                     "and on-config.g starts no load while its channel's entry is set; only "
+                     "on-load.g (load.g, M701) and macro load-filament clear it, neither below "
+                     "automatic.g"),
+    Exclusion("sys/meltingplot/filament/on-config.g", "sys/meltingplot/filament/load-procedure.g",
               ancestor="sys/tpost0.g",
               reason="tpost0.g clears the tool's filament_load_pending before its M703, and "
                      "nothing below a tool change runs M701"),

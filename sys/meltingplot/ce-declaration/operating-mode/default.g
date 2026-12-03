@@ -20,13 +20,6 @@ while iterations < #tools
   M568 P{iterations} A0                                 ; disable hotend
 
 while iterations < #heat.heaters
-  ; the limit automatic.g gives back (globals, heater_max_saved): config.g's or the filament's
-  ; own. Only one above the 50 C cap below, so a second run in default mode keeps the value;
-  ; nested ifs, so nothing here can throw before the cap is set.
-  if iterations < #global.heater_max_saved
-    if heat.heaters[iterations] != null
-      if heat.heaters[iterations].max > 50
-        set global.heater_max_saved[iterations] = heat.heaters[iterations].max
   M143 H{iterations} S50 A2                             ; do not allow to turn heater on above 50°C
 
 M400 ; DSF specific

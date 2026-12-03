@@ -383,6 +383,13 @@ class LabOverflowTest(FixtureTest):
         report = t.analyse(drop=("automatic.g=config.g",))
         self.assertFalse([f for f in report.findings if f.kind in ("depth", "refused")])
 
+    def test_homing_without_the_mode_reload_fixes_it(self):
+        # the fix of 2026-12-03: automatic.g keeps its M703, align-motors.g no longer
+        # reloads the operating mode, so no homing reaches it
+        t = self.tree(self.FILES)
+        report = t.analyse(drop=("align-motors.g=reload-operating-mode.g",))
+        self.assertFalse([f for f in report.findings if f.kind in ("depth", "refused")])
+
 
 def report_nodes(t: Fixture) -> dict[str, md.Node]:
     tree = md.Tree(t.root)

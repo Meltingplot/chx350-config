@@ -133,12 +133,6 @@ M98 P"0:/sys/meltingplot/migrate.g"
 ; is neither of its two halts. Declared at the end of this file - T3 reads it on every
 ; main-loop pass.
 global machine_mode = "default"              ; boots restricted, the daemon upgrades
-; The heater limit (M143) default.g found before it capped every heater at 50 C, one per
-; heater (H0 bed, H1 hotend): config.g's limit or the filament's own from its config-override.g
-; (e.g. 350 C). automatic.g gives it back; 0 = nothing saved, automatic.g then sets config.g's
-; limit. Replaces an M703 in automatic.g that reloaded the filament config for this (it ran
-; inside homez.g and overflowed RRF's 10 macro frames, 2026-12-02).
-global heater_max_saved = vector(2, 0.0)
 
 ; --- door interlock -----------------------------------------------------------
 ; Both doors are assumed OPEN at boot: the daemon's first iteration reads the switches
@@ -428,6 +422,12 @@ global filament_load_failed = false
 ; filament/on-config.g (from the machine-generated config.g).
 ; Sized explicitly because globals load before tools exist.
 global filament_load_pending = vector(2, false)
+; per input channel (state.thisInput, the index in inputs[]): true while the operating mode's
+; automatic.g runs its M703, which applies the profile's config only - filament/on-config.g
+; starts no pending load on that channel then. The load belongs to the M703 right after its
+; M701; filament/on-load.g and macro load-filament clear their channel's entry when they arm
+; it, so an entry left set by an aborted automatic.g never holds a load back.
+global filament_config_only = vector(#inputs, false)
 ; per-tool print temperature of the old filament's rest after an empty spool, 0 = none: set
 ; by maintenance/change-filament right before its M703, consumed by filament/load-procedure.g,
 ; which pushes the rest through the extruder gear before the new filament is fed.

@@ -44,10 +44,10 @@ if(sensors.gpIn[2].value == 1 && sensors.gpIn[3].value == 1 && ("" ^ global.door
     ; system (newToolNumber), not per channel. A T here re-targets the pending change -
     ; the DWC filament load after a boot (T0 -> door check -> doors closed -> this trigger)
     ; ended with no tool selected, and M701 failed with "No tool selected".
-    ; The cap default mode set (M143 S50) was lifted by automatic.g before this point: every
-    ; heater has the limit back that default.g found (config.g's or the filament's own,
-    ; globals heater_max_saved); a saved setpoint above the cap it has now is left off with a
-    ; warning.
+    ; The cap default mode set (M143 S50) was lifted by automatic.g before this point:
+    ; config.g's limits, and M703 - the filament's own cap - for the selected tool. A
+    ; deselected tool gets its filament cap back at its next selection (tpost0.g -> M703);
+    ; a saved setpoint above the cap it has now is left off with a warning.
     while iterations < #tools
       var heater = tools[iterations].heaters[0]
       if ("" ^ global.saved_tool_heater_states[iterations]) == "active"
