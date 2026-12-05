@@ -4,12 +4,17 @@
 
 Finds what makes the CHX 350 UI show the wrong text, without a machine. A
 message box carries no file or line, so the UI finds its step by title and S
-mode alone, over every indexed file (see "Flows in the CHX 350 UI" in CLAUDE.md).
+mode alone, over every indexed file (`findStep`), and in a running flow's panel
+it looks the box up in the flow's step list, which it calculates from the flow's
+own steps and those of every file the flow calls (`stepsOf`, `currentIndex`; see
+"Flows in the CHX 350 UI" in CLAUDE.md).
 
 ```bash
 python3 tools/flow_collisions.py            # check this repository, from any directory
+python3 tools/flow_collisions.py -v         # print every flow's step list first
 python3 tools/flow_collisions.py build      # check another tree, numbered or with CRCs too
 python3 tools/flow_collisions.py --strict   # fail on notes as well
+python3 tools/test_flow_collisions.py       # the tests, including the repository check
 ```
 
 | Finding | Level |
@@ -17,8 +22,12 @@ python3 tools/flow_collisions.py --strict   # fail on notes as well
 | The same documented title twice in one file (the UI drops the second `;;` block, whatever the modes) | error |
 | The same documented title in two files, modes overlap | error |
 | A plain M291 with the title of a documented step, modes overlap | error |
+| A computed title `R{…}` whose string literals can spell the title of a documented step, modes overlap | error |
+| A `;;` block that documents no step: above a code line that is no M291, above an M291 without a literal `R"…"`, or at the end of the file (`docWithoutPrompt`, `titleNotLiteral` on the Service page) | error |
 | Two flows with the same front matter `title` | error |
-| The same title as above, but only the S mode tells them apart | note |
+| One of the title findings above, but only the S mode tells them apart | note |
+| A documented file that a flow calls at more than one place: its steps stand in the step list once, at the first call, and at a later call the panel moves back there (`self-test/check-door.g` in the monthly check, left and right door) | note |
+| A `;;` block in a file the UI does not index | note |
 | Two flows with the same `order` on one page (the UI sorts them by title) | note |
 
 Modes overlap when they are equal or when one is an expression (`S{…}`); no `S`
@@ -26,16 +35,45 @@ counts as `S1`, as in RRF. Two plain M291 with the same title are fine: neither
 has a step to be mistaken for. Exit code: 0 clean, 1 findings, 2 no `macros/` and
 `sys/` in the given tree.
 
-**Not checked:** a computed title (`R{…}`) is only known at run time, so the
-summary line counts those instead. Boxes from outside the indexed files (a job
-file, the firmware) cannot be seen either.
+**Every M291 is a box.** Steps come only from the files the UI indexes, but the
+UI looks up every box it sees, so the prompts of all files under `macros/`,
+`sys/` and `filaments/` are checked against the steps, those outside the index
+(`filaments/<name>/config-override.g`, `sys/overrides/machine-override`, …) as
+plain prompts.
+
+**Computed titles** are matched by their string literals: `R{"Material: " ^
+param.S}` can read any title that starts with `Material: `, and a ternary gives
+each branch (`R{var.a ? "A" : "B"}`). A title without a literal (`R{var.title}`)
+can read anything and is only counted in the summary line. A false hit is fixed
+by a more distinctive literal. Boxes from outside the repository (a job file,
+the firmware, the image's `OTA Update`) cannot be seen.
+
+`-v` prints the step list of every flow as the panel shows it: called flows
+indented, each step with its mode and the file and line it comes from.
 
 It reads what the UI reads: `macros/`, `sys/meltingplot/` and
 `sys/overrides/flows/` down to the UI's depth, plus the files directly in `sys/`.
-The parser follows `parse.ts` and the file selection follows `scan()` in
-`store.ts` (DWC plugin CHX350, `src/plugins/CHX350/flows/`), so a change there
-has to be made here too. Run against the real `parseFlowFile`, it read all 146
-files and 177 prompts of the repo identically (2026-11-06, DWC 01d7501e).
+The parser follows `parse.ts`, the file selection `scan()` and the step list
+`stepsOf()` and `callTarget()` in `store.ts` (DWC plugin CHX350,
+`src/plugins/CHX350/flows/`), so a change there has to be made here too.
+Compared with the real `parseFlowFile` and `stepsOf` (2026-12-05, DWC 500db62e):
+all 150 indexed files, 185 prompts, 324 calls and the 17 step lists with 91
+entries of the repository came out identical, and so did a seeded tree with
+every case of the tests (relative and `/`-rooted paths, `N` and CRC fields,
+indented and detached blocks, a flow called by a flow, the depth limit of 10).
+
+### Pre-commit hook
+
+`tools/git-hooks/pre-commit` runs the check before every commit that changes
+`macros/`, `sys/`, `filaments/` or the tool, on the **staged** files: an
+unstaged fix does not hide a finding, and an unstaged mistake does not block the
+commit. A clean check prints the summary line only. Switch it on once per clone:
+
+```bash
+git config core.hooksPath tools/git-hooks     # on
+git config --unset core.hooksPath             # off again
+git commit --no-verify                        # skip it for one commit
+```
 
 ## gcode_crc.py — RRF line CRCs
 

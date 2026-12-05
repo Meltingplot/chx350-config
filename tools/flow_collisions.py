@@ -4,7 +4,10 @@
 A message box carries no file or line. The UI (DWC plugin CHX350,
 src/plugins/CHX350/flows/) finds the step of an open box by its title and S
 mode alone, over every indexed file, and shows that step's Markdown instead of
-the box's P text (findStep, store.ts).  So these go wrong:
+the box's P text (findStep, store.ts).  In the panel of a running flow it looks
+the box up in the flow's step list, which it calculates from the flow's own
+steps and those of every file the flow calls with a literal M98 path (stepsOf,
+store.ts; currentIndex, FlowPanel.vue).  So these go wrong:
 
 * the same documented title twice in one file: parse.ts drops the second ;;
   block, whatever the modes are
@@ -12,22 +15,32 @@ the box's P text (findStep, store.ts).  So these go wrong:
   the other file's step
 * a plain M291 (no ;; block) with the title of a documented step and an
   overlapping mode: it shows that step's text instead of its own P text
+* a computed title (R{...}) whose literal parts can spell the title of a
+  documented step, with an overlapping mode: the same, at run time
+* a ;; block that documents no step: above an M291 without a literal title, or
+  above a code line that is no M291 (titleNotLiteral, docWithoutPrompt)
 * two flows with the same front matter title: two tiles the operator cannot
   tell apart
 
+Every M291 under macros/, sys/ and filaments/ raises a box that the UI looks up,
+so all of them are checked; steps come only from the files the UI indexes.
+
 Modes overlap when they are equal or when one is an expression (S{...}), which
-is only known at run time.  Findings the modes do tell apart, and two flows
-sharing an order on one page (the UI then sorts them by title), are notes: they
-do not fail the check unless --strict is given.  The Service page warns about
-the title notes as well, because a UI build older than the mode match (DWC
-996717f3) goes by the title alone.
+is only known at run time.  Notes do not fail the check unless --strict is
+given: findings the modes do tell apart (the Service page still warns about
+them, because a UI build older than the mode match, DWC 996717f3, goes by the
+title alone), two flows sharing an order on one page (the UI then sorts them by
+title), a documented file that a flow calls at more than one place (its steps
+stand in the step list once, at the first call, and the panel moves back there
+at a later call), and a ;; block in a file the UI does not index.
 
 Two plain M291 with the same title are fine: neither has a step to be mistaken
-for.  A computed title (R{...}) is only known at run time and cannot be checked;
-the summary counts them.
+for.  A computed title is matched by its string literals, anything else in it
+standing for any text; one without a literal (R{var.title}) cannot be checked,
+and the summary counts those.
 
-The parser follows parse.ts line by line and the file selection follows scan()
-in store.ts.  When those change, change this too.
+The parser follows parse.ts line by line, the file selection scan() and the
+step list stepsOf() in store.ts.  When those change, change this too.
 """
 
 from __future__ import annotations
@@ -42,17 +55,26 @@ from pathlib import Path
 # Limits and file types of the UI's index (store.ts)
 MAX_FILE_SIZE = 256 * 1024
 MAX_DEPTH = 4
+MAX_CALL_DEPTH = 10
+SYSTEM_DIRECTORY = "0:/sys"
 SKIPPED_EXTENSIONS = re.compile(
     r"\.(png|jpe?g|webp|gif|svg|bmp|ico|bin|uf2|zip|csv|json|html?|css|js|map|txt|md|log)$",
     re.IGNORECASE)
 FLOW_PAGES = ("start", "job", "calibrate", "service")
 DEFAULT_ORDER = 100.0
 
+# Where the files are that can open a message box, indexed by the UI or not
+BOX_SOURCES = ("macros", "sys", "filaments")
+# A computed title with more alternatives than this (ternaries) is not checked
+MAX_ALTERNATIVES = 64
+
 FRONT_MATTER_FENCE = re.compile(r"^\s*;\s?---\s*$")
 DOC_LINE = re.compile(r"^\s*;;")
 LINE_NUMBER = re.compile(r"^N\d+\s*", re.IGNORECASE)
 M291 = re.compile(r"^M291(?![\d.])", re.IGNORECASE)
+M98 = re.compile(r"^M98(?![\d.])", re.IGNORECASE)
 META_KEY = re.compile(r"^(title|page|order)\s*:\s*(.*)$")
+STRING_LITERAL = re.compile(r'"((?:[^"]|"")*)"')
 
 
 @dataclass
@@ -61,7 +83,14 @@ class Prompt:
     line: int
     title: str | None   # None: computed, R{...}; "": no R, the box has no title
     mode: int | None    # None: computed, S{...}
-    documented: bool
+    documented: bool    # a ;; block stands above it, in a file the UI indexes
+    expression: str | None = None   # the R{...} of a computed title
+
+
+@dataclass
+class Call:
+    line: int
+    target: str     # literal P parameter of an M98
 
 
 @dataclass
@@ -70,6 +99,44 @@ class Flow:
     title: str
     pages: list[str]
     order: float
+
+
+@dataclass
+class Lost:
+    """A ;; block the UI attaches to no step."""
+    path: str
+    line: int
+    reason: str
+    error: bool
+
+
+@dataclass
+class SourceFile:
+    path: str
+    flow: Flow | None
+    prompts: list[Prompt]
+    calls: list[Call]
+    lost: list[Lost]
+    indexed: bool
+
+    @property
+    def steps(self) -> list[Prompt]:
+        """The prompts the UI keeps as steps: documented, a literal title, the first one of that title."""
+        titles = set()
+        steps = []
+        for prompt in self.prompts:
+            if prompt.documented and prompt.title and prompt.title.strip() and prompt.title not in titles:
+                titles.add(prompt.title)
+                steps.append(prompt)
+        return steps
+
+
+@dataclass
+class Entry:
+    """A line of a flow's step list."""
+    path: str
+    step: Prompt
+    via: list[str]      # called flows the step sits in, outermost first
 
 
 # --------------------------------------------------------------------------
@@ -210,7 +277,8 @@ def parse_front_matter(body: list[str], path: str) -> Flow | None:
     return Flow(path, title, pages, order)
 
 
-def parse_file(text: str, path: str) -> tuple[Flow | None, list[Prompt]]:
+def parse_file(text: str, path: str, indexed: bool = True) -> SourceFile:
+    """Parse a macro; a file the UI does not index has no flow and no steps."""
     lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
     index = 0
     while index < len(lines) and not lines[index].strip():
@@ -235,29 +303,56 @@ def parse_file(text: str, path: str) -> tuple[Flow | None, list[Prompt]]:
             body.append(re.sub(r"^ ", "", re.sub(r"^;", "", trimmed)))
             index += 1
         if closed:
-            flow = parse_front_matter(body, path)
+            flow = parse_front_matter(body, path) if indexed else None
         else:
             index = start + 1
 
     prompts = []
-    documented = False
+    calls = []
+    lost = []
+
+    def lose(line: int, reason: str) -> None:
+        if indexed:
+            lost.append(Lost(path, line, reason + ", so it documents no step (parse.ts)", True))
+        else:
+            lost.append(Lost(path, line, "the UI does not index this file, so the ;; block documents nothing", False))
+
+    doc_line = None     # first line of the pending ;; block
     for number, line in enumerate(lines[index:], index + 1):
         if DOC_LINE.match(line):
-            documented = True
+            if doc_line is None:
+                doc_line = number
             continue
         code = normalise_code(split_comment(line))
         if not code:
             # Blank line or plain comment: a pending block stays attached to the next code line
             continue
+        documented = doc_line is not None
         match = M291.match(code)
         if match:
             params = parse_parameters(code[match.end():])
-            kind, title = params.get("R", ("string", ""))
+            kind, title = params.get("R", ("string", ""))     # no R: the box has no title
             kind_s, value_s = params.get("S", ("bare", "1"))    # no S: 1, as in RRF
             mode = int(value_s) if kind_s == "bare" and value_s.isdigit() else None
-            prompts.append(Prompt(path, number, title if kind == "string" else None, mode, documented))
-        documented = False
-    return flow, prompts
+            literal = kind == "string"
+            prompts.append(Prompt(path, number, title if literal else None, mode, documented and indexed,
+                                  title if kind == "expression" else None))
+            if documented and not (literal and title.strip()):
+                lose(number, 'this M291 has a ;; block but no literal title R"..." the UI could match')
+            elif documented and not indexed:
+                lose(doc_line, "")
+        else:
+            match = M98.match(code)
+            if match:
+                kind, target = parse_parameters(code[match.end():]).get("P", ("", ""))
+                if kind == "string":
+                    calls.append(Call(number, target))
+            if documented:
+                lose(doc_line, "the ;; block stands above a code line that is no M291")
+        doc_line = None
+    if doc_line is not None:
+        lose(doc_line, "the ;; block has no M291 below it")
+    return SourceFile(path, flow, prompts, calls, lost, indexed)
 
 
 # --------------------------------------------------------------------------
@@ -282,12 +377,201 @@ def indexed_files(root: Path):
     yield from visit(root / "sys", MAX_DEPTH)
 
 
+def box_source_files(root: Path):
+    """Every file that can open a message box: the index and whatever else RRF runs."""
+    for directory in BOX_SOURCES:
+        base = root / directory
+        if base.is_dir():
+            for item in sorted(base.rglob("*")):
+                if item.is_file() and not SKIPPED_EXTENSIONS.search(item.name):
+                    yield item
+
+
+def read_tree(root: Path) -> dict[str, SourceFile]:
+    files = {}
+    for indexed, paths in ((True, indexed_files(root)), (False, box_source_files(root))):
+        for path in paths:
+            name = path.relative_to(root).as_posix()
+            if name not in files:
+                text = path.read_bytes().decode("utf-8", errors="replace")
+                files[name] = parse_file(text, name, indexed)
+    return files
+
+
+# --------------------------------------------------------------------------
+# A flow's step list, see stepsOf() and callTarget() in store.ts
+# --------------------------------------------------------------------------
+
+def combine(base: str, path: str) -> str:
+    """Path.combine of DWC for two elements."""
+    if path.startswith("/") or re.search(r"(\d)+:.*", path):
+        return path[:-1] if path.endswith("/") else path
+    return base + "/" + (path[:-1] if path.endswith("/") else path)
+
+
+def call_target(files: dict[str, SourceFile], target: str) -> SourceFile | None:
+    """The indexed file an M98 runs; a relative path starts in the system directory."""
+    if target.startswith("/"):
+        absolute = "0:" + target
+    elif re.match(r"^\d+:", target):
+        absolute = target
+    else:
+        absolute = combine(SYSTEM_DIRECTORY, target)
+    if not absolute.startswith("0:/"):
+        return None
+    file = files.get(absolute[3:])
+    return file if file is not None and file.indexed else None
+
+
+def step_list(files: dict[str, SourceFile], path: str) -> tuple[list[Entry], set[str]]:
+    """The steps of a flow and of the files it calls, in the UI's order, and the files it reached.
+
+    A file is listed at its first call only, and calls are followed up to RRF's
+    10 nested macros, as in the UI.
+    """
+    entries = []
+    visited = set()
+
+    def walk(file: SourceFile, via: list[str], depth: int) -> None:
+        visited.add(file.path)
+        items = sorted([(step.line, step, None) for step in file.steps]
+                       + [(call.line, None, call) for call in file.calls], key=lambda item: item[0])
+        for _, step, call in items:
+            if step is not None:
+                entries.append(Entry(file.path, step, via))
+                continue
+            target = call_target(files, call.target)
+            if target is not None and target.path not in visited and depth < MAX_CALL_DEPTH:
+                walk(target, via + [target.path] if target.flow else via, depth + 1)
+
+    walk(files[path], [], 1)
+    return entries, visited
+
+
+# --------------------------------------------------------------------------
+# What a computed title can read
+# --------------------------------------------------------------------------
+
+def top_level(text: str):
+    """(index, character) of every character outside strings and brackets."""
+    depth = 0
+    in_string = False
+    for i, c in enumerate(text):
+        if c == '"':
+            in_string = not in_string     # "" toggles twice
+        elif in_string:
+            continue
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif depth == 0:
+            yield i, c
+
+
+def encloses(text: str) -> bool:
+    """Whether the bracket at the start closes at the very end."""
+    if not text.startswith("("):
+        return False
+    depth = 0
+    in_string = False
+    for i, c in enumerate(text):
+        if c == '"':
+            in_string = not in_string
+        elif in_string:
+            continue
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i == len(text) - 1
+    return False
+
+
+def expand(text: str) -> list[list[str | None]] | None:
+    """The values an expression can render: per alternative, literal parts and None for any text.
+
+    Follows string concatenation (^), brackets and the ternary operator; any
+    other operand can render any text.  None when there are too many alternatives.
+    """
+    text = text.strip()
+    while encloses(text):
+        text = text[1:-1].strip()
+    question = next((i for i, c in top_level(text) if c == "?"), None)
+    if question is not None:
+        rest = text[question + 1:]
+        nested = 0
+        colon = None
+        for i, c in top_level(rest):
+            if c == "?":
+                nested += 1
+            elif c == ":":
+                if nested == 0:
+                    colon = i
+                    break
+                nested -= 1
+        if colon is None:
+            return [[None]]
+        first, second = expand(rest[:colon]), expand(rest[colon + 1:])
+        if first is None or second is None or len(first) + len(second) > MAX_ALTERNATIVES:
+            return None
+        return first + second
+    operands = []
+    start = 0
+    for i, c in top_level(text):
+        if c == "^":
+            operands.append(text[start:i])
+            start = i + 1
+    operands.append(text[start:])
+    if len(operands) == 1:
+        match = STRING_LITERAL.fullmatch(text)
+        if match:
+            return [[match.group(1).replace('""', '"')]]
+        return [[None]]
+    alternatives = [[]]
+    for operand in operands:
+        values = expand(operand)
+        if values is None:
+            return None
+        alternatives = [a + b for a in alternatives for b in values]
+        if len(alternatives) > MAX_ALTERNATIVES:
+            return None
+    return alternatives
+
+
+def title_pattern(expression: str) -> re.Pattern | None:
+    """A pattern of every title R{...} can read; None when it can read anything."""
+    body = expression.strip()
+    if body.startswith("{") and body.endswith("}"):
+        body = body[1:-1]
+    alternatives = expand(body)
+    if alternatives is None or any(all(not part for part in alternative) for alternative in alternatives):
+        return None
+    return re.compile("|".join("".join(".*" if part is None else re.escape(part) for part in alternative)
+                               for alternative in alternatives), re.DOTALL)
+
+
 # --------------------------------------------------------------------------
 # The checks
 # --------------------------------------------------------------------------
 
 def modes_overlap(a: Prompt, b: Prompt) -> bool:
     return a.mode is None or b.mode is None or a.mode == b.mode
+
+
+def describe(prompt: Prompt) -> str:
+    mode = "S{...}" if prompt.mode is None else f"S{prompt.mode}"
+    if prompt.title is None:
+        kind = "computed " + (prompt.expression or "")
+    else:
+        kind = "documented" if prompt.documented else "plain"
+    return f"{mode}  {kind}"
+
+
+def table(places: list[Prompt]) -> list[str]:
+    width = max(len(f"{p.path}:{p.line}") for p in places)
+    return [f"    {p.path}:{p.line}".ljust(width + 6) + describe(p) for p in places]
 
 
 def check_title(places: list[Prompt]) -> tuple[list[str], bool]:
@@ -323,7 +607,7 @@ def check_title(places: list[Prompt]) -> tuple[list[str], bool]:
 def check_prompts(prompts: list[Prompt]) -> tuple[list[str], list[str]]:
     by_title = defaultdict(list)
     for prompt in prompts:
-        # A blank title is no step (parse.ts), and neither is a computed one
+        # A blank title is no step (parse.ts), and a computed one is checked below
         if prompt.title is not None and prompt.title.strip():
             by_title[prompt.title].append(prompt)
 
@@ -331,15 +615,44 @@ def check_prompts(prompts: list[Prompt]) -> tuple[list[str], list[str]]:
     notes = []
     for title, places in by_title.items():
         reasons, is_error = check_title(places)
-        if not reasons:
+        if reasons:
+            entry = "\n".join([f'title "{title}": ' + "; ".join(reasons)] + table(places))
+            (errors if is_error else notes).append(entry)
+    return errors, notes
+
+
+def check_computed(prompts: list[Prompt]) -> tuple[list[str], list[str], int]:
+    """Computed titles that can read the title of a documented step; and how many cannot be checked."""
+    steps = [p for p in prompts if p.documented and p.title and p.title.strip()]
+    errors = []
+    notes = []
+    unchecked = 0
+    for prompt in prompts:
+        if prompt.expression is None:
             continue
-        width = max(len(f"{p.path}:{p.line}") for p in places)
-        block = [f'title "{title}": ' + "; ".join(reasons)]
-        for p in places:
-            mode = "S{...}" if p.mode is None else f"S{p.mode}"
-            kind = "documented" if p.documented else "plain"
-            block.append(f"    {p.path}:{p.line}".ljust(width + 6) + f"{mode}  {kind}")
-        (errors if is_error else notes).append("\n".join(block))
+        pattern = title_pattern(prompt.expression)
+        if pattern is None:
+            unchecked += 1
+            continue
+        hits = [step for step in steps if pattern.fullmatch(step.title)]
+        for overlapping in (True, False):
+            same = [step for step in hits if modes_overlap(prompt, step) == overlapping]
+            if same:
+                reason = ("the box shows the documented step's text instead of its own" if overlapping
+                          else "only the S mode tells these apart")
+                titles = ", ".join(sorted({f'"{step.title}"' for step in same}))
+                entry = "\n".join([f"computed title {prompt.expression} can read {titles}: {reason}"]
+                                  + table([prompt] + same))
+                (errors if overlapping else notes).append(entry)
+    return errors, notes, unchecked
+
+
+def check_lost(files: dict[str, SourceFile]) -> tuple[list[str], list[str]]:
+    errors = []
+    notes = []
+    for file in files.values():
+        for lost in file.lost:
+            (errors if lost.error else notes).append(f"{lost.path}:{lost.line}: {lost.reason}")
     return errors, notes
 
 
@@ -364,43 +677,103 @@ def check_flows(flows: list[Flow]) -> tuple[list[str], list[str]]:
     return errors, notes
 
 
+def check_step_lists(files: dict[str, SourceFile], flows: list[Flow]) -> tuple[list[str], int]:
+    """Calls that make a box stand for two places of a flow's step list; and the length of all lists.
+
+    The UI lists a file at its first call only.  When a flow calls it at a second
+    place, its boxes come up again there and the panel moves back to the first.
+    """
+    repeated = defaultdict(list)
+    count = 0
+    for flow in flows:
+        entries, reached = step_list(files, flow.path)
+        count += len(entries)
+        listed = {entry.path for entry in entries}
+        sites = defaultdict(list)
+        for caller in sorted(reached):
+            for call in files[caller].calls:
+                target = call_target(files, call.target)
+                if target is not None and target.path in listed and target.path != flow.path:
+                    sites[target.path].append(f"{caller}:{call.line}")
+        for path, places in sites.items():
+            if len(places) > 1:
+                repeated[(path, tuple(places))].append(f'"{flow.title}"')
+    notes = []
+    for (path, places), titles in repeated.items():
+        flows_text = ("flow " if len(titles) == 1 else "flows ") + ", ".join(titles)
+        notes.append("\n".join(
+            [f"{path} is called at {len(places)} places by {flows_text}: its steps stand in the "
+             "step list once, at the first call, and the panel moves back there at a later call"]
+            + [f"    {place}" for place in places]))
+    return notes, count
+
+
+def print_step_lists(files: dict[str, SourceFile], flows: list[Flow]) -> None:
+    for flow in sorted(flows, key=lambda f: (f.order, f.title)):
+        entries, _ = step_list(files, flow.path)
+        pages = ", ".join(flow.pages) or "no tile"
+        print(f'flow "{flow.title}" ({flow.path}; {pages}; order {flow.order:g}): {len(entries)} steps')
+        for number, entry in enumerate(entries, 1):
+            indent = "  " * len(entry.via)
+            mode = "S{...}" if entry.step.mode is None else f"S{entry.step.mode}"
+            print(f'  {number:3}  {mode:6} {indent}"{entry.step.title}"  {entry.path}:{entry.step.line}')
+
+
+@dataclass
+class Report:
+    files: dict[str, SourceFile]
+    flows: list[Flow]
+    errors: list[str]
+    notes: list[str]
+    summary: str
+
+
+def analyse(root: Path) -> Report:
+    files = read_tree(root)
+    flows = [file.flow for file in files.values() if file.flow is not None]
+    prompts = [prompt for file in files.values() for prompt in file.prompts]
+
+    errors = []
+    notes = []
+    for found_errors, found_notes in (check_prompts(prompts), check_lost(files), check_flows(flows)):
+        errors += found_errors
+        notes += found_notes
+    computed_errors, computed_notes, unchecked = check_computed(prompts)
+    list_notes, listed = check_step_lists(files, flows)
+    errors += computed_errors
+    notes += computed_notes + list_notes
+
+    documented = sum(1 for p in prompts if p.documented)
+    computed = sum(1 for p in prompts if p.title is None)
+    outside = sum(1 for file in files.values() if not file.indexed for _ in file.prompts)
+    summary = (f"{len(flows)} flows ({listed} steps in their step lists), {len(prompts)} M291 "
+               f"({documented} documented, {outside} outside the index, {computed} with a computed title, "
+               f"{unchecked} of them not checkable): {len(errors)} errors, {len(notes)} notes")
+    return Report(files, flows, errors, notes, summary)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Find M291 titles and flow tiles that collide in the CHX 350 UI.")
     ap.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parent.parent,
                     help="tree to check, holding macros/ and sys/ (default: this repository)")
     ap.add_argument("--strict", action="store_true", help="fail on notes as well")
+    ap.add_argument("-v", "--verbose", action="store_true", help="print every flow's step list first")
     args = ap.parse_args(argv)
 
     if not (args.root / "macros").is_dir() or not (args.root / "sys").is_dir():
         print(f"error: {args.root} holds no macros/ and sys/", file=sys.stderr)
         return 2
 
-    flows = []
-    prompts = []
-    for path in indexed_files(args.root):
-        text = path.read_bytes().decode("utf-8", errors="replace")
-        flow, found = parse_file(text, path.relative_to(args.root).as_posix())
-        if flow is not None:
-            flows.append(flow)
-        prompts.extend(found)
-
-    prompt_errors, prompt_notes = check_prompts(prompts)
-    flow_errors, flow_notes = check_flows(flows)
-    errors = prompt_errors + flow_errors
-    notes = prompt_notes + flow_notes
-
-    for entry in errors:
+    report = analyse(args.root)
+    if args.verbose:
+        print_step_lists(report.files, report.flows)
+    for entry in report.errors:
         print("error: " + entry)
-    for entry in notes:
+    for entry in report.notes:
         print("note: " + entry)
-
-    documented = sum(1 for p in prompts if p.documented)
-    computed = sum(1 for p in prompts if p.title is None)
-    print(f"{len(flows)} flows, {len(prompts)} M291 ({documented} documented, "
-          f"{computed} with a computed title, not checked): "
-          f"{len(errors)} collisions, {len(notes)} notes")
-    return 1 if errors or (args.strict and notes) else 0
+    print(report.summary)
+    return 1 if report.errors or (args.strict and report.notes) else 0
 
 
 if __name__ == "__main__":

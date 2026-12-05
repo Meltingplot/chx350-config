@@ -1,0 +1,38 @@
+#!/bin/sh
+# Pre-commit checks of the CHX 350 configuration. They read what is staged, not
+# the working tree, so an unstaged fix cannot hide a finding and an unstaged
+# mistake cannot block the commit.
+#
+#   git config core.hooksPath tools/git-hooks     # once per clone
+#   git commit --no-verify                        # skip the checks once
+#
+# flow_collisions.py: a message box that shows the wrong step in the CHX 350 UI,
+# a ;; block that documents no step, two tiles with one title (tools/README.md).
+
+set -eu
+
+# Only when the commit changes something the check reads
+if git diff --cached --quiet -- macros sys filaments tools/flow_collisions.py; then
+	exit 0
+fi
+
+tree=$(mktemp -d)
+trap 'rm -rf "$tree"' EXIT
+trap 'exit 1' INT TERM
+git ls-files -z -- macros sys filaments tools/flow_collisions.py |
+	git checkout-index -z --stdin --prefix="$tree/"
+mkdir -p "$tree/macros" "$tree/sys"
+
+if [ ! -f "$tree/tools/flow_collisions.py" ]; then
+	echo "pre-commit: tools/flow_collisions.py is not staged, flow check skipped" >&2
+	exit 0
+fi
+
+if output=$(python3 "$tree/tools/flow_collisions.py" "$tree" 2>&1); then
+	# Clean: the summary only, so a new note still shows up
+	printf '%s\n' "$output" | tail -n 1 | sed 's/^/flow check: /'
+	exit 0
+fi
+printf '%s\n' "$output" >&2
+echo "pre-commit: the flow check failed on the staged files; fix them, or skip it once with git commit --no-verify" >&2
+exit 1
