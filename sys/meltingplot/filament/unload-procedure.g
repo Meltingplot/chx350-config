@@ -61,6 +61,13 @@ G1 E-100 F120        ; retract 100mm @ 2mm/sec
 G1 E-100 F180        ; fast retract any additional filament
 G4 P0                ; wait for moves to finish
 M400                 ; wait for moves to finish
+; The heat is needed up to here: the filament has hardened and is 220 mm out of the melt
+; zone. The two prompts below wait for the operator without a limit, and a blocking prompt
+; keeps the status "busy", so daemon.g's idle heater cutoff never fires: after the stuck
+; load of 2026-12-16 they held the nozzle at 280C for 2 h. Off before them; the nozzle
+; cleaner below still wipes a warm nozzle when the operator answers at once, and the next
+; load or the resume heats again.
+M568 P{state.currentTool} A0 ; disable hotend
 M291 P"Remove the Filament." S2
 M291 P"Is the filament free? Press OK if yes, No to retract another 100mm." R"Filament Check" K{"Yes","No"} S4
 if input != 0
@@ -69,7 +76,6 @@ if input != 0
 set global.spool_track_baseline[state.currentTool] = global.spool_track_baseline[state.currentTool] + move.extruders[var.e].position - var.retract_from
 M98 P"0:/sys/meltingplot/spool/track.g" W1   ; settle the booking and write it now
 M98 P"0:/sys/meltingplot/nozzle-cleaner/clean.g"
-M568 P{state.currentTool} A0 ; disable hotend
 ; tell the daemon.g watchdog that a physical unload actually ran - checked on the
 ; OM filament-name -> "" transition to detect unload.g files missing the standard line
 set global.filament_unload_done = true

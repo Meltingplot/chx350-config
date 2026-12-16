@@ -120,10 +120,6 @@ set global.mfm_ignore_events = true
 M591 D{var.tool} S0 A0
 M591 D{var.tool} S2 A1 ; enable MFM on all moves
 
-var last_avg_percantage = sensors.filamentMonitors[var.tool].avgPercentage
-if var.last_avg_percantage == null
-  set var.last_avg_percantage = 0
-
 var drive_filament = 0
 var filament_loaded = false
 ; the failure is decided on this local; global.filament_load_failed is only the hand-off
@@ -151,30 +147,33 @@ while true
 
   if var.drive_filament > 0
     G1 E10 F120
-  
-  var avg_percantage = sensors.filamentMonitors[var.tool].avgPercentage
-  if var.avg_percantage == null
-    set var.avg_percantage = 0
 
   M400 ; sync system
   G4 P250 ; SBC specific
 
-  if var.drive_filament > 0 && var.avg_percantage > 20
-    set var.filament_loaded = true
-    if var.last_avg_percantage < 20
-      echo "Filament movment by drive detected"
-      G1 E30 F120 ; extrude 15mm calc distance 10mm per drive e.g. 25mm, length from hobb wheel to nozzle 65mm -> 30mm
-      set var.drive_filament = 1 ; extrude 10mm more to check if filament is stuck
-  
+  ; read after the move, so they cover the 10 mm just fed
+  var avg_percantage = sensors.filamentMonitors[var.tool].avgPercentage
+  if var.avg_percantage == null
+    set var.avg_percantage = 0
   var last_percentage = sensors.filamentMonitors[var.tool].lastPercentage
   if var.last_percentage == null
     set var.last_percentage = 0
 
+  ; stuck: judged in the pass after the drive took the filament, over the E30 and the E10
+  ; that followed it - never in the pass that noticed the grip, whose last segment was fed
+  ; before the drive had the filament (the first load of 2026-12-16 was called stuck in the
+  ; same second the grip was seen, and its unload then held the nozzle at 280C for 2 h)
   if var.filament_loaded && (var.avg_percantage < 20 || var.last_percentage < 10)
-    echo "Filament stuck! cancle loading"
+    echo "Filament stuck! cancel loading"
     M98 P"0:/sys/meltingplot/filament/unload-procedure.g"
     set var.load_failed = true
     break
+
+  if var.drive_filament > 0 && !var.filament_loaded && var.avg_percantage > 20
+    set var.filament_loaded = true
+    echo "Filament movement by drive detected"
+    G1 E30 F120 ; extrude 15mm calc distance 10mm per drive e.g. 25mm, length from hobb wheel to nozzle 65mm -> 30mm
+    set var.drive_filament = 2 ; this pass and one more: its E10 after the E30, then the check above
 
   if var.drive_filament == 0 && !var.filament_loaded && state.upTime >= var.feed_deadline
     echo "No filament fed within " ^ var.feed_wait ^ " s - loading cancelled"
@@ -202,16 +201,15 @@ while true
     break
 
   set var.last_position = var.position
-  set var.last_avg_percantage = var.avg_percantage
 
 ; Loading done at a feed hotter than the filament's own temperature (the 280C purge, or an
 ; empty spool's rest): back to the filament temperature for the e-steps calibration, which
 ; waits only when heating up. The loop above stops with the new filament's tip about at the
-; nozzle (E30 after the drive took it, 65 mm from the gear), so the hotend still holds old
+; nozzle (E30 and one E10 after the drive took it, 65 mm from the gear), so the hotend still holds old
 ; material. Cooling at a standstill froze it in the nozzle, and the e-steps calibration pushed
 ; the new filament against it. So the extruder keeps feeding while the nozzle cools: setpoint
 ; down and part fan on with the nozzle still hot, then 1 mm steps at 1 mm/s until the nozzle
-; is within 3C of the target and at least 40 mm went through - the ~25 mm left to the nozzle
+; is within 3C of the target and at least 40 mm went through - the ~15 mm left to the nozzle
 ; plus some to flush the melt zone. The fan stops there and M116 settles the last degrees
 ; without it. 150 mm caps it (a fan that does not cool); after that the nozzle cools standing.
 ; Still inside the MFM's ignore window: the wheel reading is no measurement here.
