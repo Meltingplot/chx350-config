@@ -337,12 +337,15 @@ while state.status != "halted" && global.daemon_reload == false
     ; segment of printing moves (20-60 s at 0.1 mm layers), recalibrates over the first 10 mm
     ; after every resume, never sees feed lost in retract cycles, and about half of its P=4
     ; events never reached filament-error.g (CLAUDE.md, MFM). A gap over 2.5 s (job start,
-    ; pause, resume) or a drop of the extruder position (M92 sets it to 0) starts a new
-    ; reference window, which never raises.
+    ; pause, resume) or a jump of the extruder position starts a new reference window, which
+    ; never raises. M92 E sets the position to a stale value (CLAUDE.md, "M92 E and the
+    ; extruder position"), in either direction: a drop of more than 10 mm, or a rise of more
+    ; than 100 mm within one sample of at most 2.5 s - read as commanded feed, that rise
+    ; would raise a stall the wheel never had.
     if (var.now - var.feed_seen) >= 1 && job.layer != null
       set var.feed_pos = sensors.filamentMonitors[0].position
       set var.feed_epos = move.extruders[0].position
-      if (var.now - var.feed_seen) > 2.5 || var.feed_pos == null || var.feed_fm == null || var.feed_epos < var.feed_e - 10
+      if (var.now - var.feed_seen) > 2.5 || var.feed_pos == null || var.feed_fm == null || var.feed_epos < var.feed_e - 10 || var.feed_epos > var.feed_e + 100
         set var.feed_fm = var.feed_pos
         set var.feed_e = var.feed_epos
         set var.feed_mag = 0

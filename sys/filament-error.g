@@ -15,9 +15,23 @@
 ; until the move queue drains, which is harmless because filament-error.g runs out of band — but it
 ; would freeze the safety loop and MUST NEVER run in daemon.g. Bounded ±5% (clamped at detection),
 ; applied once per print (mfm_esteps_baseline == 0 guard); print/finish.g restores the baseline.
+; The M92 E moves every extruder's reported position to a stale value (CLAUDE.md, "M92 E and
+; the extruder position"): spool/track.g's baselines and the two MFM references below, which
+; measure filament against extruder 0's position, are shifted by the jump.
 if global.mfm_esteps_suggested != 0 && global.mfm_esteps_baseline == 0
   set global.mfm_esteps_baseline = move.extruders[0].stepsPerMm
+  M400
+  var e_from = vector(#move.extruders, 0.0)
+  while iterations < #move.extruders
+    set var.e_from[iterations] = move.extruders[iterations].position
   M92 E{global.mfm_esteps_suggested}
+  M400               ; forces the reported positions up to date (they refresh every 50 ms otherwise)
+  while iterations < min(#tools, 2)
+    if tools[iterations] != null
+      set global.spool_track_baseline[iterations] = global.spool_track_baseline[iterations] + move.extruders[tools[iterations].extruders[0]].position - var.e_from[tools[iterations].extruders[0]]
+  if global.mfm_error_start_pos != null
+    set global.mfm_error_start_pos = global.mfm_error_start_pos + move.extruders[0].position - var.e_from[0]
+  set global.mfm_recovery_resume_pos = global.mfm_recovery_resume_pos + move.extruders[0].position - var.e_from[0]
   echo "MFM: applied flow-bias e-steps correction " ^ global.mfm_esteps_baseline ^ " -> " ^ global.mfm_esteps_suggested
 
 ; The net-feed watchdog in daemon.g raised this event (M957): the wheel moved less than

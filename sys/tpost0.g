@@ -32,6 +32,16 @@ var auto = ""
 if var.current_filament != ""
   M98 P"0:/sys/meltingplot/filament-profile/find-calibration-file.g" S{var.current_filament} F"config-auto-esteps" T{var.current_tool}
   set var.auto = global.result
+
+; Every M92 E (the e-steps file and the fallback below) sets every extruder's reported
+; position to a stale value, which spool/track.g would book as filament fed or pulled back
+; (CLAUDE.md, "M92 E and the extruder position"). Positions noted before, baselines shifted
+; by the jump after - written out, the load path has no macro level to spare.
+M400
+var e_from = vector(#move.extruders, 0.0)
+while iterations < #move.extruders
+  set var.e_from[iterations] = move.extruders[iterations].position
+
 if var.auto != ""
   M98 P{var.auto}
 
@@ -41,6 +51,11 @@ var validValue = {50 * move.extruders[var.current_extruder].microstepping.value}
 if var.current_esteps < {var.validValue * 0.8} || var.current_esteps > {var.validValue * 1.2}
   echo "Warning: configured E-Steps of tool " ^ var.current_tool ^ " out of range, please check the configuration. Using Default."
   M92 E{var.validValue}
+
+M400                ; forces the reported positions up to date (they refresh every 50 ms otherwise)
+while iterations < min(#tools, 2)
+  if tools[iterations] != null
+    set global.spool_track_baseline[iterations] = global.spool_track_baseline[iterations] + move.extruders[tools[iterations].extruders[0]].position - var.e_from[tools[iterations].extruders[0]]
 
 set var.auto = ""
 if var.current_filament != ""

@@ -286,7 +286,18 @@ var autoFile = "0:/filaments/" ^ var.filament ^ "/config-auto-esteps-" ^ var.cal
 echo >{var.autoFile} "; calibration temperature: " ^ var.currentTemp ^ ", filament-nozzle: " ^ var.calKey ^ " mm"
 echo >>{var.autoFile} "M92 E" ^ var.newESteps
 
+; M92 E sets every extruder's reported position to a stale value - spool/track.g's baselines
+; are shifted by the jump, so it books none of it (CLAUDE.md, "M92 E and the extruder
+; position"; written out like tpost0.g, the load path has no macro level to spare)
+M400
+var e_from = vector(#move.extruders, 0.0)
+while iterations < #move.extruders
+  set var.e_from[iterations] = move.extruders[iterations].position
 M92 E{var.newESteps} ; activate new e-steps
+M400                 ; forces the reported positions up to date (they refresh every 50 ms otherwise)
+while iterations < min(#tools, 2)
+  if tools[iterations] != null
+    set global.spool_track_baseline[iterations] = global.spool_track_baseline[iterations] + move.extruders[tools[iterations].extruders[0]].position - var.e_from[tools[iterations].extruders[0]]
 
 ; the state a filament load leaves behind: filament retracted 12.5 mm (resume.g re-feeds
 ; it after a pause) and the nozzle wiped - the load path does both itself

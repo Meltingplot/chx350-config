@@ -60,15 +60,26 @@ M98 P"0:/sys/meltingplot/spool/track.g" J1
 ; Restore e-steps if filament-error.g applied a flow-bias correction this print — no silent
 ; cross-print leak; each print re-detects and re-applies the bounded correction from scratch.
 ; MUST run BEFORE the M400/G4 S1 settle below: M92 rewrites the extruder motor position from
-; the movement state's endpoint (AdjustEndpoint -> Move::ChangeSingleEndpointAfterHoming), so
-; the reported move.extruders[].position jumps - to 0 in every M92 E the QA journals recorded
-; (2026-09-30, 10-02) - and the daemon's exact-compare motion tracker reads that as extruder
+; the move ring's endpoint, which no extrusion updates (CLAUDE.md, "M92 E and the extruder
+; position"), so the reported move.extruders[].position jumps to a stale value - 0 in every
+; M92 E the QA journals of 2026-09-30 and 10-02 recorded, a position four days old on
+; 2026-12-16 - and the daemon's exact-compare motion tracker reads that as extruder
 ; movement. Placed after the settle, that "movement" lands inside
 ; the daemon's 0.25s motion window right as the switch_checked flags are cleared at the end
 ; of this file → unsafe-state M112 at print end (happened 2026-08-22). Before the settle,
 ; the G4 S1 lets the window expire while the flags are still true (automatic branch, harmless).
+; spool/track.g's baselines are shifted by the jump, so the second call of this file (stop.g)
+; and daemon.g book none of it. Meta and M400 only around it - position-neutral.
 if global.mfm_esteps_baseline != 0
+  M400
+  var e_from = vector(#move.extruders, 0.0)
+  while iterations < #move.extruders
+    set var.e_from[iterations] = move.extruders[iterations].position
   M92 E{global.mfm_esteps_baseline}
+  M400               ; forces the reported positions up to date (they refresh every 50 ms otherwise)
+  while iterations < min(#tools, 2)
+    if tools[iterations] != null
+      set global.spool_track_baseline[iterations] = global.spool_track_baseline[iterations] + move.extruders[tools[iterations].extruders[0]].position - var.e_from[tools[iterations].extruders[0]]
 set global.mfm_esteps_baseline = 0.0
 
 M400

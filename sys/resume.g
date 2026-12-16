@@ -5,12 +5,12 @@
 M98 P"0:/sys/meltingplot/ce-declaration/doors/ensure-checked-closed.g"
 
 ; Re-prime deficit of the melt zone (see below), read BEFORE T R1: the tool re-select runs
-; M703, whose e-steps file sends M92 E, and every M92 E sets move.extruders[].position to 0
-; (RRF 3.7: M92 -> AdjustEndpoint -> Move::ChangeSingleEndpointAfterHoming; seen at every
-; resume of job 20261002-154706 and at an unchanged 801 steps/mm in job 20260930-075116).
-; Read after it, peak - 0 clamped to the full 12.7 mm whatever had been purged. A position
-; more than 30 mm below the pause snapshot means the counter was zeroed during the pause
-; (filament change, tool re-select): the deficit is unknown then, re-prime in full.
+; tpost0.g, whose e-steps file sends M92 E, and every M92 E sets move.extruders[].position to
+; a stale value - 0 at every resume of job 20261002-154706, a position four days old on
+; 2026-12-16 (CLAUDE.md, "M92 E and the extruder position"). Read after it, the deficit
+; would be measured against that value. A position more than 30 mm below the pause snapshot
+; means the counter jumped during the pause (filament change, tool re-select): the deficit
+; is unknown then, re-prime in full.
 var deficit = 12.7
 if global.pause_extruder != -1
   if move.extruders[global.pause_extruder].position >= global.pause_extruder_pos - 30
@@ -36,7 +36,7 @@ if state.currentTool != -1
   ; purge and -12.7 mm retract the net delta says "87.3 extruded", but the purge left the
   ; nozzle and the melt zone is exactly as empty as right after pause.g. The per-drive
   ; position counter accumulates every commanded move and is not reset by G92 - only by
-  ; print start and M92. A drive mismatch with the snapshot falls back to the full re-prime.
+  ; print start, and M92 E moves it. A drive mismatch with the snapshot falls back to the full re-prime.
   if tools[state.currentTool].extruders[0] != global.pause_extruder
     set var.deficit = 12.7
   G11                       ; unretract
@@ -49,11 +49,21 @@ if state.currentTool != -1
 ; which reloads e-steps from the filament config and wipes any M92 applied in filament-error.g — so
 ; re-apply the corrected value here, after the reload, to make it win. Idempotent (suggested is the
 ; fixed, clamped target); capture the baseline (now the reloaded config value) if not yet recorded
-; so print/finish.g can restore it. Standstill here, so the blocking M92 is fine.
+; so print/finish.g can restore it. Standstill here, so the blocking M92 is fine. The M92 E
+; moves every extruder's reported position to a stale value: spool/track.g's baselines are
+; shifted by the jump, so it books none of it (CLAUDE.md, "M92 E and the extruder position").
 if global.mfm_esteps_suggested != 0
   if global.mfm_esteps_baseline == 0
     set global.mfm_esteps_baseline = move.extruders[0].stepsPerMm
+  M400
+  var e_from = vector(#move.extruders, 0.0)
+  while iterations < #move.extruders
+    set var.e_from[iterations] = move.extruders[iterations].position
   M92 E{global.mfm_esteps_suggested}
+  M400               ; forces the reported positions up to date (they refresh every 50 ms otherwise)
+  while iterations < min(#tools, 2)
+    if tools[iterations] != null
+      set global.spool_track_baseline[iterations] = global.spool_track_baseline[iterations] + move.extruders[tools[iterations].extruders[0]].position - var.e_from[tools[iterations].extruders[0]]
 
 M400 ; sbc specific
 

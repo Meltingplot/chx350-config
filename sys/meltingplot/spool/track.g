@@ -18,6 +18,11 @@
 ; booked), which covers the moment before start.g and a power-fail resume, which does
 ; not run start.g. The one misread - a real move that ends on exactly 0.000 mm - drops
 ; that move, well under a gram.
+; M92 E sets every extruder's position to a stale value (0, or a position days old), which
+; this file would book as a jump of up to a whole job's filament - on 2026-12-16 it put
+; 832 g back on a spool. So every M92 E notes the positions and shifts the baselines by the
+; jump (tpost0.g, calibration/e-steps, resume.g, filament-error.g, print/finish.g; CLAUDE.md,
+; "M92 E and the extruder position"). A new M92 E gets the same lines.
 ; The baseline is advanced before the booking, so two calls running at the same time
 ; (trigger8.g or daemon.g and print/finish.g) can double-book only between two
 ; consecutive lines.
