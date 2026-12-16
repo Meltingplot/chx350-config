@@ -219,7 +219,7 @@ if state.status == "paused"
 
 if state.messageBox != null
   M292
-echo "Filament change on T" ^ var.tool ^ " finished: " ^ ((var.name == "") ? "unloaded" : (var.name ^ (var.empty ? " (empty spool, rest pushed through)" : "")))
+echo "Filament change on T" ^ var.tool ^ " finished: " ^ ((var.name == "") ? "unloaded" : (var.name ^ (var.empty ? ", empty spool, rest pushed through" : "")))
 
 ; the flow reached its goal - the CHX 350 UI reports it completed (CLAUDE.md, "Completion")
 echo ";; Completed"
