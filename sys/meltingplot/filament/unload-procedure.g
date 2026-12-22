@@ -71,8 +71,19 @@ M568 P{state.currentTool} A0 ; disable hotend
 M291 P"Remove the Filament." S2
 M291 P"Is the filament free? Press OK if yes, No to retract another 100mm." R"Filament Check" K{"Yes","No"} S4
 if input != 0
-  G1 E-100 F300        ; additional retract 100mm if filament is not free
-  M400
+  ; The nozzle may be cold by now, and RRF refuses a retraction below M302 R90. Nothing is
+  ; molten any more, so cold extrusion is allowed for this one move; M302 P0 alone keeps the
+  ; S and R limits. Only in automatic mode: in default mode M302 is what blocks the extruder.
+  ; Read twice (globals, "CONFIRMING") - no retract when the reads disagree.
+  if ("" ^ global.machine_mode) != "automatic"
+    M118 P0 S"Warning: no additional retract - machine not in automatic mode"
+  elif ("" ^ global.machine_mode) != "automatic"
+    M118 P0 S"Warning: no additional retract - automatic mode not confirmed on re-read"
+  else
+    M302 P1
+    G1 E-100 F300        ; additional retract 100mm if filament is not free
+    M400
+    M302 P0
 set global.spool_track_baseline[state.currentTool] = global.spool_track_baseline[state.currentTool] + move.extruders[var.e].position - var.retract_from
 M98 P"0:/sys/meltingplot/spool/track.g" W1   ; settle the booking and write it now
 M98 P"0:/sys/meltingplot/nozzle-cleaner/clean.g"
