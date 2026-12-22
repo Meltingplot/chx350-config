@@ -1,1 +1,11 @@
+; drive-cleaner - runs the nozzle cleaner by hand
+
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 M98 P"0:/sys/meltingplot/nozzle-cleaner/clean.g"

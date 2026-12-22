@@ -3,6 +3,14 @@
 ; filament column spring constant, then estimates PA from force-displacement curve.
 ; Optional MFI parameter improves estimate by accounting for melt viscosity.
 
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 ; params
 var tool = exists(param.T) ? param.T : 0            ; tool number
 var maxCurrent = exists(param.C) ? param.C : 1100   ; max motor current mA

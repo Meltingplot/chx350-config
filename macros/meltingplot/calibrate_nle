@@ -1,3 +1,14 @@
+; calibrate_nle - non linear extrusion calibration. The filament load runs it only without a job.
+
+set global.result = 1 ; for the exits below
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 var tool = exists(param.T) ? param.T : 0            ; tool number
 var calDistance = exists(param.D) ? param.D : 60    ; distance to move in mm for calibration per iteration - should be at least one circumference of the MFM gear and double the distance of the melt zone
 var tolerance = exists(param.S) ? param.S : 0.05    ; tolerance in %

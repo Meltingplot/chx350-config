@@ -3,6 +3,11 @@
 ; and add create+delete overhead. Read OM/globals directly; only declare a
 ; local var when atomicity across multiple lines is required.
 var now = 0
+; the tracker's verdict for this iteration, published to global.potential_unsafe_state
+; once, after both loops. trigger4.g reads the global concurrently: resetting the global
+; itself at the top of the tracker showed "safe" during motion until the loop reached
+; the moving axis or extruder - a door opened in that gap skipped the M112.
+var unsafe = true
 ; Daemon-private switch_checked mirror — globals are exposed via DWC and can
 ; be manually set to true to fake-trigger automatic mode; script-vars cannot.
 ; Daemon flips var to true ONLY on a real door-open edge. Mismatch with global
@@ -18,15 +23,15 @@ var fil_watch_until = 0
 while state.status != "halted" && global.daemon_reload == false
   set var.now = state.upTime + state.msUpTime/1000
 
-  set global.potential_unsafe_state = false
+  set var.unsafe = false
   while iterations < #move.axes
     if global.last_machine_position[iterations] != move.axes[iterations].machinePosition
       set global.axis_is_moving[iterations] = global.last_machine_position[iterations] - move.axes[iterations].machinePosition
       set global.last_machine_position[iterations] = move.axes[iterations].machinePosition
       set global.last_axis_motion_time[iterations] = var.now
-      set global.potential_unsafe_state = true
+      set var.unsafe = true
     elif (var.now - global.last_axis_motion_time[iterations]) < 0.25
-      set global.potential_unsafe_state = true
+      set var.unsafe = true
     else
       set global.axis_is_moving[iterations] = 0
   while iterations < #move.extruders
@@ -34,11 +39,12 @@ while state.status != "halted" && global.daemon_reload == false
       set global.extruder_is_moving[iterations] = global.last_extruder_position[iterations] - move.extruders[iterations].position
       set global.last_extruder_position[iterations] = move.extruders[iterations].position
       set global.last_extruder_motion_time[iterations] = var.now
-      set global.potential_unsafe_state = true
+      set var.unsafe = true
     elif (var.now - global.last_extruder_motion_time[iterations]) < 0.25
-      set global.potential_unsafe_state = true
+      set var.unsafe = true
     else
       set global.extruder_is_moving[iterations] = 0
+  set global.potential_unsafe_state = var.unsafe
 
   if sensors.gpIn[2].value == 0 && global.door_left_open == false
     set global.door_left_open = true

@@ -1,1 +1,11 @@
+; create_heightmap - probes the bed and creates a new height map
+
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 G29 ; run /sys/mesh.g

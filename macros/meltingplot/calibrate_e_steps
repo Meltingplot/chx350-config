@@ -1,3 +1,14 @@
+; calibrate_e_steps - the filament load runs it as well, also while a print is paused
+
+set global.result = 1 ; for the exits below - the load skips the NLE calibration then
+if job.file.fileName != null && state.status != "paused"
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 ; params
 var calDistance = exists(param.D) ? param.D : 25.3/2 ; distance to move in mm for calibration per iteration - should be at least one circumference of the MFM gear
 var tool = exists(param.T) ? param.T : 0            ; tool number
