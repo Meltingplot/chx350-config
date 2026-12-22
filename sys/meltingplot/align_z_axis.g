@@ -38,11 +38,13 @@ M915 Z R2 ; enable stall events again
 
 set global.sensorless_z_homing = false      ; ignore stall events on z-axis
 
-M98 P"0:/sys/meltingplot/ce-declaration/reload-operating-mode.g"
+; Of the operating mode's settings this file changed only the Z stall reaction (M915 R; M913
+; is restored above): give back the mode's, default.g R2, automatic.g R0. No reload of the
+; operating mode: homing switches no mode, and automatic.g would overwrite the filament
+; profile's values and run its M703 inside every Z homing - inside a filament load that runs
+; past RRF's 10 macro frames (seen on the 3.7 branch, 2026-12-02).
+if global.machine_mode == "automatic"
+  M915 Z R0
 
-; aligned - set after the mode reload, as the last statement: its automatic.g runs M703 while
-; a tool is selected, and the profile's config.g leaves the nozzle key of sformat.g (a string)
-; in global.result (load_nozzle_config.g). macro calibrate_z_height_automatic compares it with
-; 0 through macro align_z_axis and stopped with "cannot convert operands to same type" on a
-; second run, with T0 still selected (seen on the 3.7 branch, 2026-10-19).
+; aligned - the last statement, so no code above leaves its result for the caller
 set global.result = 0

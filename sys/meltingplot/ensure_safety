@@ -4,4 +4,9 @@ while ( global.door_left_switch_checked == false || global.door_right_switch_che
   else
     M291 P"Öffnen Sie <b>beide</b> Türen zum Druckraum einmal - und kontrollieren Sie dabei zugleich, dass der Druckraum sauber ist.<br/><b>Achtung:</b> die Druckplatte könnte heiß sein." R"Türkontrolle" S2
 
-M98 P"0:/sys/meltingplot/check_doors_closed"
+; then both doors closed - check_doors_closed, written out here: every homing file and the
+; filament load run this check, and the call cost a macro level on chains near RRF's limit of
+; 10. Keep the two in step.
+set global.result = 0
+while (sensors.gpIn[2].value == 0 || sensors.gpIn[3].value == 0)
+  M291 P"Please close both doors and press ok!" S2

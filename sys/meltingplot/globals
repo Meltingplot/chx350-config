@@ -40,6 +40,13 @@ global filament_loading_error = false
 ; load_filament_sensorless_conditionally.g (from the machine-generated config.g).
 ; Sized explicitly because globals load before tools exist.
 global deferred_filament_load = vector(2, false)
+; per input channel (state.thisInput, the index in inputs[]): true while the operating mode's
+; automatic.g runs its M703, which applies the profile's config only -
+; load_filament_sensorless_conditionally.g starts no pending load on that channel then. The
+; load belongs to the M703 right after its M701; filament_load.g and macro load-filament
+; clear their channel's entry when they arm the flag, so an entry left set by an aborted
+; automatic.g never holds a load back.
+global filament_config_only = vector(#inputs, false)
 ; legacy shim: load.g files generated before 2026-07 still set this flag. Nothing
 ; consumes it anymore (the watchdog flags such profiles for repair), but it must
 ; exist so an old load.g does not hard-error with "unknown variable".

@@ -19,9 +19,16 @@ M302 P0 S160 R90                                        ; allow extrusion again
 M143 H0 S120 A0 ; revert to default value
 M143 H1 S300 A0 ; revert to default value
 
-if state.currentTool != -1
-  ; run /filaments/<filament name>/config.g
+; run /filaments/<filament name>/config.g: the profile's values above the ones this file and
+; default.g set (M143, M906 E, M302, ...). Its config only, never a load: a load pending for
+; the tool belongs to the M703 right after its M701, on the channel that sent the M701 (DWC).
+; filament_config_only marks this channel (state.thisInput), so
+; load_filament_sensorless_conditionally.g leaves the flag for that M703 - a load started
+; here would run on the daemon's channel and block the safety loop.
+if state.currentTool != -1 && state.thisInput < #global.filament_config_only
+  set global.filament_config_only[state.thisInput] = true
   M703
+  set global.filament_config_only[state.thisInput] = false
 
 set global.machine_mode = "automatic"
 echo "Automatic Mode"
