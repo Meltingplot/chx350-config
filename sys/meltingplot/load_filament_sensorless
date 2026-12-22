@@ -74,10 +74,6 @@ M591 D{var.tool} S0 A0
 M591 D{var.tool} S2 A1 ; enable MFM on all moves
 
 var last_position = sensors.filamentMonitors[var.tool].position
-var last_avg_percantage = sensors.filamentMonitors[var.tool].avgPercentage
-if var.last_avg_percantage == null
-  set var.last_avg_percantage = 0
-
 var drive_filament = 0
 var filament_loaded = false
 ; the failure is decided on this local; global.filament_loading_error is only the hand-off
@@ -96,30 +92,33 @@ while true
 
   if var.drive_filament > 0
     G1 E10 F120
-  
-  var avg_percantage = sensors.filamentMonitors[var.tool].avgPercentage
-  if var.avg_percantage == null
-    set var.avg_percantage = 0
 
   M400 ; sync system
   G4 P250 ; SBC specific
 
-  if var.drive_filament > 0 && var.avg_percantage > 20
-    set var.filament_loaded = true
-    if var.last_avg_percantage < 20
-      echo "Filament movment by drive detected"
-      G1 E30 F120 ; extrude 15mm calc distance 10mm per drive e.g. 25mm, length from hobb wheel to nozzle 65mm -> 30mm
-      set var.drive_filament = 1 ; extrude 10mm more to check if filament is stuck
-  
+  ; read after the move, so they cover the 10 mm just fed
+  var avg_percantage = sensors.filamentMonitors[var.tool].avgPercentage
+  if var.avg_percantage == null
+    set var.avg_percantage = 0
   var last_percentage = sensors.filamentMonitors[var.tool].lastPercentage
   if var.last_percentage == null
     set var.last_percentage = 0
 
+  ; stuck: judged in the pass after the drive took the filament, over the E30 and the E10
+  ; that followed it - never in the pass that noticed the grip, whose last segment was fed
+  ; before the drive had the filament (3.7 branch, 2026-12-16: a load was called stuck in the
+  ; same second the grip was seen, and its unload then held the nozzle at 280C for 2 h)
   if var.filament_loaded && (var.avg_percantage < 20 || var.last_percentage < 10)
-    echo "Filament stuck! cancle loading"
+    echo "Filament stuck! cancel loading"
     M98 P"0:/sys/meltingplot/unload_filament"
     set var.load_failed = true
     break
+
+  if var.drive_filament > 0 && !var.filament_loaded && var.avg_percantage > 20
+    set var.filament_loaded = true
+    echo "Filament movement by drive detected"
+    G1 E30 F120 ; extrude 15mm calc distance 10mm per drive e.g. 25mm, length from hobb wheel to nozzle 65mm -> 30mm
+    set var.drive_filament = 2 ; this pass and one more: its E10 after the E30, then the check above
 
   if iterations > 240 ; 60s
     echo "abort"
@@ -141,7 +140,6 @@ while true
     break
 
   set var.last_position = var.position
-  set var.last_avg_percantage = var.avg_percantage
 
 set global.ignoreMFMevents = false
 M591 D{var.tool} S1 A0

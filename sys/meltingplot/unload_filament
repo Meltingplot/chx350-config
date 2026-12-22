@@ -51,13 +51,26 @@ G1 E-100 F120        ; retract 100mm @ 2mm/sec
 G1 E-100 F180        ; fast retract any additional filament
 G4 P0                ; wait for moves to finish
 M400                 ; wait for moves to finish
+; The heat is needed up to here: the filament has hardened and is 220 mm out of the melt
+; zone. The two prompts below wait for the operator without a limit, and a blocking prompt
+; keeps the status "busy", so daemon.g's idle heater cutoff never fires (3.7 branch,
+; 2026-12-16: 2 h at 280C). Off before them; the nozzle cleaner below still wipes a warm
+; nozzle when the operator answers at once, and the next load or the resume heats again.
+M568 P{state.currentTool} A0 ; disable hotend
 M291 P"Remove the Filament." S2
 M291 P"Is the filament free? Press OK if yes, No to retract another 100mm." R"Filament Check" K{"Yes","No"} S4
 if input != 0
-  G1 E-100 F300        ; additional retract 100mm if filament is not free
-  M400
+  ; the nozzle may be cold by now, and RRF refuses a retraction below M302 R90. Nothing is
+  ; molten any more, so allow it for this move. M302 P0 alone keeps the S and R limits; only
+  ; in automatic mode - in default mode M302 is what blocks the extruder
+  if global.machine_mode == "automatic"
+    M302 P1
+    G1 E-100 F300        ; additional retract 100mm if filament is not free
+    M400
+    M302 P0
+  else
+    M118 P0 S"Warning: no additional retract - machine not in automatic mode"
 M98 P"0:/sys/meltingplot/nozzle-cleaner/clean.g"
-M568 P{state.currentTool} A0 ; disable hotend
 ; tell the daemon.g watchdog that a physical unload actually ran - checked on the
 ; OM filament-name -> "" transition to detect unload.g files missing the standard line
 set global.filament_physical_unload_done = true
