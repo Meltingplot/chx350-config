@@ -1,3 +1,15 @@
+; align_z_axis - squares the bed against its lower stop (sys/meltingplot/align_z_axis.g).
+; Never called from a job: print_start uses the sys file directly.
+
+set global.result = 1 ; every early exit below is a failure for calibrate_z_height_automatic
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 M98 P"0:/sys/meltingplot/ensure_safety"
 if global.result != 0
   M99

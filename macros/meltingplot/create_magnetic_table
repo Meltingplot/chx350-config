@@ -1,3 +1,14 @@
+; create_magnetic_table - calibrates the magnetic encoders of the four closed-loop drivers.
+; The drivers turn the motors on their own; default mode reduces the motor currents.
+
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
+if global.machine_mode != "automatic"
+  echo "Error: machine not in automatic mode - abort!"
+  M99
+
 M17             ; activate motors
 M569.6 P50.0 V2 ; conduct magnetic encoder calibration on move on closed loop driver on HCL board with magnetic encoder at address 50.
 M569.6 P50.0 V3 ; check table

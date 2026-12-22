@@ -93,6 +93,9 @@ RRF maintains a **move queue** (look-ahead buffer) for G0/G1/G2/G3 movement comm
 
 **Nesting limit:** RRF runs every macro in a new frame of the calling channel and refuses frame 11 (`MaxStackDepth = 10`, the same in 3.6); in SBC mode it then aborts every file on that channel, so the machine stops half-way. Frames come from `M98`, `M70x`, `G28`, `G29`, `G32`, `T`, `M24`/`M25`/`M0` and a blocking `M291`. That is why homing does not reload the operating mode (`align_z_axis.g` gives back only the Z stall reaction it changed), why `ensure_safety` has `check_doors_closed` written out, and why `load_filament_sensorless` ends the load when its homing leaves an axis unhomed. `tools/macro_depth.py` on the 3.7 branch checks a tree given as its argument, but its proofs (`EXCLUSIONS`) name the 3.7 files.
 
+### Preconditions of the user macros
+Every macro under `macros/` that moves, extrudes or heats refuses to start outside automatic mode and while a job file is processed (`job.file.fileName != null`); `load-filament`, `unload-filament`, `set-nozzle-diameter` and `calibrate_e_steps` (which the filament load of a paused print runs) allow the `"paused"` state. A job therefore never calls such a macro: `print_start` calls `sys/meltingplot/align_z_axis.g`, not the macro of that name. A macro that moves after minutes of waiting checks the mode again with `ce-declaration/operating-mode/wait-automatic.g`: `ensure_safety` alone returns while `daemon.g` is still running `automatic.g`.
+
 ### M99: Early Return from Macro
 `M99` returns from the current macro early. Not required at end of file — macros naturally return at EOF.
 

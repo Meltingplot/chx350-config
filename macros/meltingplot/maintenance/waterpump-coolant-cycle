@@ -1,3 +1,10 @@
+; waterpump-coolant-cycle - bleeds air out of the cooling loop by pulsing the water pump.
+; The pump cools the hotend, so it is never pulsed during a print.
+
+if job.file.fileName != null
+  echo "Error: a print job is running - abort!"
+  M99
+
 M106 P6 S1 H-1 C"water pump" ; disable thermostatic control and run at 100%
 G4 S10
 M106 P6 S0.25 ; reduce to 25%
@@ -48,4 +55,4 @@ M106 P6 S0.25 ; reduce to 25%
 G4 S1
 M106 P6 S1
 G4 S10
-M106 P6 S0 H2 T45:100 L0.75 X1.0 C"water pump"  ; enable thermostatic control again
+M106 P6 S0 H2 T40:100 L0.75 X1.0 C"water pump"  ; enable thermostatic control again - same line as config.g

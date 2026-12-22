@@ -1,3 +1,9 @@
+; unload-filament - pulls the filament of tool 0 out. Allowed while a print is paused.
+
+if job.file.fileName != null && state.status != "paused"
+  echo "Error: a print job is running - abort!"
+  M99
+
 if global.machine_mode != "automatic"
   echo "Error: machine not in automatic mode - abort!"
   M99

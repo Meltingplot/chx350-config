@@ -1,5 +1,17 @@
+; load-filament - feeds the filament assigned to tool 0. Allowed while a print is paused.
+
+if job.file.fileName != null && state.status != "paused"
+  echo "Error: a print job is running - abort!"
+  M99
+
 if global.machine_mode != "automatic"
   echo "Error: machine not in automatic mode - abort!"
+  M99
+
+; without an assigned filament the M703 below runs no profile, and the armed load would fire on
+; the next M703 of whatever profile gets assigned
+if move.extruders[tools[0].extruders[0]].filament == null || move.extruders[tools[0].extruders[0]].filament == ""
+  echo "Error: no filament assigned to tool 0 - load one via DWC (Filaments), that feeds it as well"
   M99
 
 T0 ; select tool

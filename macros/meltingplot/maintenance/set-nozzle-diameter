@@ -7,6 +7,11 @@
 ; M572, M207, M309) and the nozzle-specific calibration results (config-auto-pa-<key>.g,
 ; -nle-, -esteps-), where <key> is the diameter rounded to two decimal places: 0.40, 1.20.
 
+; Allowed while a print is paused (a nozzle swap after a clog), never while it prints.
+if job.file.fileName != null && state.status != "paused"
+  echo "Error: a print job is running - abort!"
+  M99
+
 var tool = state.currentTool >= 0 ? state.currentTool : 0
 if #tools > 1
   M291 R"Nozzle diameter" P"Which tool has the new nozzle?" S4 K{"Tool 0","Tool 1"} F{var.tool}
