@@ -549,6 +549,10 @@ global fan_stall_state = vector(7, 0)
 ; the machine was not idle then) and the upTime at which they go off
 global fan_idle_sum = -1
 global fan_idle_off_at = 0
+; values the job had set on the operator's fans when it was paused, indexed by fan number:
+; pause.g saves them, resume.g switches a fan on again that is off by then. 0 = was off. Sized
+; to the fans at the end of config.g, start.g clears it for every job.
+global fan_job_value = vector(1, 0.0)
 ; exhaust run-on (trigger9.g / trigger10.g, only with has_exhaust_fan): the run-on of the
 ; material set up on each tool (from filament_exhaust_run_on, taken over by
 ; filament/on-config.g; sized 2 like the other tool-indexed arrays), and the exhaust value

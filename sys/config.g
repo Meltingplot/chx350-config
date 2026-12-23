@@ -265,6 +265,7 @@ while iterations < #tools
       set var.adjustable[tools[var.tool].fans[iterations]] = true
 if global.has_aux_fan
   set var.adjustable[2] = true
+set global.fan_job_value = vector(#fans, 0.0)           ; pause.g and resume.g, indexed by fan number
 set global.fan_adjustable = vector(0, 0)
 while iterations < #var.adjustable
   if var.adjustable[iterations]

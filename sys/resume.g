@@ -17,6 +17,14 @@ if global.pause_extruder != -1
     set var.deficit = global.pause_extruder_peak - move.extruders[global.pause_extruder].position
 
 T R1                    ; put last tool into active
+; Fans that were on in the job (saved by pause.g) and are off now, whether the operator or the idle
+; shut-off (fan/check-idle.g) switched them off: on again at the job's value. Above all the aux
+; fan, which M106 R1 does not cover. A fan that is on keeps the value the operator set.
+; Before M106 R1, so the tool's fan ends on the speed saved at the pause in any case.
+while iterations < #global.fan_adjustable
+  if global.fan_job_value[global.fan_adjustable[iterations]] > 0 && fans[global.fan_adjustable[iterations]].requestedValue == 0
+    M106 P{global.fan_adjustable[iterations]} S{global.fan_job_value[global.fan_adjustable[iterations]]}
+set global.fan_job_value = vector(#fans, 0.0)
 M106 R1                 ; enable fan in its last state
 
 if heat.heaters[tools[0].heaters[0]].current < heat.heaters[tools[0].heaters[0]].active

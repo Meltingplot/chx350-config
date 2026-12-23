@@ -70,6 +70,9 @@ set global.spool_report_pending = true
 set global.timelapse_park_x = -1
 set global.timelapse_park_z = -1
 
+; Fan values pause.g kept for a paused job that was cancelled.
+set global.fan_job_value = vector(#fans, 0.0)
+
 ; Exhaust run-on (trigger9.g): in a job the slicer sets the exhaust (P3), starting from off. A
 ; run-on left from before the job ends here - trigger10.g switches the fan off, only it writes
 ; 0. Opening the doors for the check below starts a run-on of its own, which ends when they

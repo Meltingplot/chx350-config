@@ -15,6 +15,9 @@ if move.axes[2].homed
     set var.amount = 200
   G91 G1 Z{var.amount} F1200                                                     ; lift Z relative to current position
 
+; the job's fan values for resume.g - M106 R1 there restores the tool's fan only, not the aux fan
+while iterations < #global.fan_adjustable
+  set global.fan_job_value[global.fan_adjustable[iterations]] = fans[global.fan_adjustable[iterations]].requestedValue
 M106 S0                                                             ; disable fan
 T-1 P0                                                              ; put current tool into standby without toolchange
 
