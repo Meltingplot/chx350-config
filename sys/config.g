@@ -116,7 +116,24 @@ M950 H1 C"nil"                                          ; clear heater 1
 
 ; Bed Heaters
 M308 S0 P"temp0" Y"thermistor" T100000 B4598 C8.68e-08 A"bed" ; configure sensor 0 as thermistor on pin temp0
-M950 H0 C"out7" T0 Q0.5                                 ; create bed heater output on out7 and map it to sensor 0 and set PWM 25Hz
+; Bed heater on out7 with sensor 0. W<power>:<voltage>:<impedance>:<phase> tells the firmware the
+; mains load, and it switches the bed fully on or off at most once every 67 s while holding, to meet
+; the flicker limits of EN 61000-3-3 (Meltingplot RRF PR #132). W and Q exclude each other.
+; Firmware without W ignores it and would clock the SSR with the default PWM frequency, so it gets Q:
+; out7 then runs at 17.9 Hz, the slowest its timer can do. Fork versions: W comes with base 3.7.1+1,
+; 3.7.1-rc.1+mp.N and everything before lack it. Stock firmware has no "mp.", and an unknown format
+; counts as not having W. Each find() on a line of its own, see T8 below.
+var fw = boards[0].firmwareVersion
+var fw_fork = find(var.fw, "mp.")
+var fw_35 = find(var.fw, "3.5")
+var fw_36 = find(var.fw, "3.6")
+var fw_370 = find(var.fw, "3.7.0")
+var fw_371rc = find(var.fw, "3.7.1-")
+if var.fw_fork >= 0 && var.fw_35 != 0 && var.fw_36 != 0 && var.fw_370 != 0 && var.fw_371rc != 0
+  M950 H0 C"out7" T0 W1760:230:0.4:1                    ; 1760 W at 230 V, reference impedance 0.4 ohm, phase 1
+else
+  M118 P0 S{"Warning: firmware " ^ var.fw ^ " cannot switch the bed heater slowly (M950 W) - flicker limits of EN 61000-3-3 not met"}
+  M950 H0 C"out7" T0 Q0.5
 M307 H0 R0.25 K0.1:0.000 D3.00 E1.35 S1.00 B0           ; disable bang-bang mode for the bed heater and set PWM limit
 M140 P0 H0                                              ; map heater0 to bed
 M143 H0 S120                                            ; set temperature limit for heater 0 to 120C
@@ -231,7 +248,6 @@ M581.1 T7 P"global.mfm_suppress_until > 0 && state.upTime >= global.mfm_suppress
 ; as null). On 2026-10-28 that left tick_idle false on mp.5, and DSF, which reports the error
 ; late, aborted config.g after ce-declaration.g - without the fan list and T9/T10 below.
 ; An empty second argument finds at 0, so d2 counts only with a second character.
-var fw = boards[0].firmwareVersion
 var tick_idle = false
 if find(var.fw, "mp.") >= 0
   if find(var.fw, "3.7.0+1.mp.") == 0
