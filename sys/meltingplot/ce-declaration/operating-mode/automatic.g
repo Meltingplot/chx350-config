@@ -30,6 +30,10 @@ if state.currentTool != -1 && state.thisInput < #global.filament_config_only
   M703
   set global.filament_config_only[state.thisInput] = false
 
+; the bed's mains relay on before trigger T3 restores the heaters: both doors are closed here,
+; and trigger11.g, which switches it with the doors, may still be waiting behind T3
+M42 P3 S{1}
+
 set global.machine_mode = "automatic"
 ; the hardened mirror last (globals, machine_mode_safe): trigger T3 restores the heaters when
 ; it turns, so everything above has to be done by then
