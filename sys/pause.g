@@ -21,8 +21,11 @@ while iterations < #global.fan_adjustable
 M106 S0                                                             ; disable fan
 T-1 P0                                                              ; put current tool into standby without toolchange
 
+; park position: rear right, the nozzle as far from the doors as it gets (Tim, 2027-01-01). The
+; same corner in print/finish.g, maintenance/prepare-bed and maintenance/set-nozzle-diameter.
+; U goes to its rear end position in the same move, clear of the Y carriage.
 G90
-G53 G1 X{(move.axes[0].max-5)} Y{(move.axes[1].min)} U{(move.axes[3].max)} F60000
+G53 G1 X{(move.axes[0].max-5)} Y{(move.axes[1].max)} U{(move.axes[3].max)} F60000
 M400 ; sbc specific
 
 ; snapshot for resume.g: manual filament movement while paused is measured against this;

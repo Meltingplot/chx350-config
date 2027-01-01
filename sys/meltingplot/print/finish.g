@@ -24,7 +24,7 @@ if ("" ^ global.door_left_switch_checked) == "1431655765" && ("" ^ global.door_r
     G90                                                   ; absolute positioning
     if move.axes[2].homed
       G1 Z{move.axes[2].max-1} F60000                     ; lift z to clearance height
-    G53 G1 X{move.axes[0].max} Y{move.axes[1].min} U{move.axes[3].max} F60000  ; move gantry away from camera
+    G53 G1 X{move.axes[0].max} Y{move.axes[1].max} U{move.axes[3].max} F60000  ; rear right: away from camera and doors, as pause.g
 
 ;M84                                                      ; turn off motors
 ; Turn off every fan the slicer may have switched on. Only the optional ones need a

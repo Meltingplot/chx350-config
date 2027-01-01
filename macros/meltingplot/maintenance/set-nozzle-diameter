@@ -355,7 +355,7 @@ if var.guided && var.pulled > 0
   ;;
   ;; {% if state.messageBox %}**{{ state.messageBox.message }}**{% endif %}
   ;;
-  ;; Der Druckkopf fährt an die Parkposition, die Düse heizt auf, dann schiebt die Maschine das
+  ;; Der Druckkopf fährt an die Parkposition hinten rechts, die Düse heizt auf, dann schiebt die Maschine das
   ;; Filament wieder vor und spült die Düse. Hält sie den Rest eines heißer verarbeiteten
   ;; Materials, heizt sie auf dessen Temperatur und fördert danach weiter, bis die Düse auf
   ;; Drucktemperatur abgekühlt ist – im Stillstand würde der Rest in der Düse erstarren. Zum
@@ -366,7 +366,7 @@ if var.guided && var.pulled > 0
   M291 R"Neue Düse wird gefüllt" P{var.note} S1 T3600
   M568 P{var.tool} S{min(var.fill_temp, heat.heaters[var.heater].max)} A2
   G90
-  G1 X{move.axes[tools[var.tool].axes[0][0]].max - 5} Y{move.axes[1].min} F60000   ; pause.g's park position - the purge falls off the part
+  G1 X{move.axes[tools[var.tool].axes[0][0]].max - 5} Y{move.axes[1].max} U{move.axes[3].max} F60000   ; pause.g's park position - the purge falls off the part; U clear of Y
   M400
   M116 P{var.tool}
   M17 E{var.extruder}                                ; activate tool board motor! bug in 3.6.1

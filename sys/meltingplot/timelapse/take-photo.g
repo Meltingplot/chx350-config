@@ -21,14 +21,14 @@ G60 S3                                              ; print position to restore 
 set global.timelapse_park_z = min(max(move.axes[2].machinePosition + 2, global.timelapse_park_z), move.axes[2].max)
 
 ; The photos of a job are compared with each other, so the beam and both heads stand in the same
-; place in every one of them: Y and U in their end positions (pause.g's park position), the beam in
+; place in every one of them: Y and U in their end positions (Y at the front, unlike pause.g), the beam in
 ; X beyond everything printed so far - the camera looks from the X min side and the beam spans the
 ; whole depth. RRF keeps a bounding box per labelled object (job.build.objects[].x, whole mm, user
 ; coordinates - tool offset 0, so they equal the machine coordinates of the G53 move below), grown by
 ; the end point of every extruding move inside it; OrcaSlicer labels them ("; printing object").
 ; The clearance covers the head's overhang towards X min. The job's park X (reset by start.g) gets
 ; the margin on top and moves back only once the parts have grown into it, so it stays the same
-; over many layers. Without labels, or before anything was printed, pause.g's park position.
+; over many layers. Without labels, or before anything was printed, pause.g's park X.
 var clearance = 100
 var margin = 50
 var x_parts = -1                                    ; X max of everything printed so far, -1 = unknown
@@ -36,7 +36,7 @@ if job.build != null
   while iterations < #job.build.objects
     if job.build.objects[iterations].x[1] != null   ; null until the object has extruded
       set var.x_parts = max(var.x_parts, job.build.objects[iterations].x[1])
-var park_x = move.axes[0].max - 5                   ; pause.g's park position
+var park_x = move.axes[0].max - 5                   ; pause.g's park X
 if var.x_parts >= 0
   if var.x_parts + var.clearance > global.timelapse_park_x   ; first photo, or the parts grew into the margin
     set global.timelapse_park_x = min(var.x_parts + var.clearance + var.margin, var.park_x)

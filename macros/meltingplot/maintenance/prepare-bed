@@ -27,14 +27,14 @@ if ("" ^ global.machine_mode) != "automatic"
   echo "Error: automatic mode not confirmed on re-read - abort!"
   M99
 
-;; Die Druckköpfe fahren zur Seite, das Druckbett fährt ganz nach unten. Bauraum geschlossen
+;; Die Druckköpfe fahren nach hinten rechts, das Druckbett fährt ganz nach unten. Bauraum geschlossen
 ;; lassen, bis die Bewegung steht.
-M291 R"Bett fährt nach unten" P"Die Druckköpfe fahren zur Seite, das Druckbett fährt nach unten." S1 T3600
+M291 R"Bett fährt nach unten" P"Die Druckköpfe fahren nach hinten rechts, das Druckbett fährt nach unten." S1 T3600
 
 G90
 if move.axes[2].homed
   if move.axes[0].homed && move.axes[1].homed && move.axes[3].homed
-    G53 G1 X{move.axes[0].max} Y{move.axes[1].min} U{move.axes[3].max} F60000  ; heads away from the bed, as print/finish.g parks them
+    G53 G1 X{move.axes[0].max} Y{move.axes[1].max} U{move.axes[3].max} F60000  ; heads to the rear right, as print/finish.g parks them
   if move.axes[2].machinePosition < move.axes[2].max - 2
     G1 Z{move.axes[2].max - 1} F60000                                         ; bed to the bottom (limited by M203)
 else
