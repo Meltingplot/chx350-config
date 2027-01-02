@@ -116,9 +116,10 @@ M950 H1 C"nil"                                          ; clear heater 1
 
 ; Bed Heaters
 M308 S0 P"temp0" Y"thermistor" T100000 B4598 C8.68e-08 A"bed" ; configure sensor 0 as thermistor on pin temp0
-; Bed heater on out7 with sensor 0. W<power>:<voltage>:<impedance>:<phase> tells the firmware the
-; mains load, and it switches the bed fully on or off at most once every 67 s while holding, to meet
-; the flicker limits of EN 61000-3-3 (Meltingplot RRF PR #132). W and Q exclude each other.
+; Bed heater on out7 with sensor 0. W<power in W> tells the firmware that this is a powerful mains
+; heater: it gets 0, 1/3, 2/3 or all half waves of the mains, to meet the flicker limits of
+; EN 61000-3-3 (Meltingplot RRF PR #135). W takes one number: with a list (W1760:230:0.4:1, the
+; syntax of the dropped PR #132) M950 fails and there is no bed heater. No Q together with W.
 ; Firmware without W ignores it and would clock the SSR with the default PWM frequency, so it gets Q:
 ; out7 then runs at 17.9 Hz, the slowest its timer can do. Fork versions: W comes with base 3.7.1+1,
 ; 3.7.1-rc.1+mp.N and everything before lack it. Stock firmware has no "mp.", and an unknown format
@@ -130,9 +131,9 @@ var fw_36 = find(var.fw, "3.6")
 var fw_370 = find(var.fw, "3.7.0")
 var fw_371rc = find(var.fw, "3.7.1-")
 if var.fw_fork >= 0 && var.fw_35 != 0 && var.fw_36 != 0 && var.fw_370 != 0 && var.fw_371rc != 0
-  M950 H0 C"out7" T0 W1760:230:0.4:1                    ; 1760 W at 230 V, reference impedance 0.4 ohm, phase 1
+  M950 H0 C"out7" T0 W1760                              ; 1760 W
 else
-  M118 P0 S{"Warning: firmware " ^ var.fw ^ " cannot switch the bed heater slowly (M950 W) - flicker limits of EN 61000-3-3 not met"}
+  M118 P0 S{"Warning: firmware " ^ var.fw ^ " cannot follow the mains with the bed heater (M950 W) - flicker limits of EN 61000-3-3 not met"}
   M950 H0 C"out7" T0 Q0.5
 M307 H0 R0.25 K0.1:0.000 D3.00 E1.35 S1.00 B0           ; disable bang-bang mode for the bed heater and set PWM limit
 M140 P0 H0                                              ; map heater0 to bed
