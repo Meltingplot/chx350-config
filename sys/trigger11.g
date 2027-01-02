@@ -29,8 +29,8 @@ while iterations < 5 && state.gpOut[3].pwm != min(sensors.gpIn[2].value, sensors
       if heat.heaters[0].state == "active" || heat.heaters[0].state == "standby"
         set global.saved_bed_heater_state = heat.heaters[0].state
       M140 P0 S{-273.15}                ; SSR off
-      ; With slow switching (M950 W, config.g) the SSR's input goes off at once. On firmware without
-      ; it, it can stay on for one PWM period (56 ms, out7 runs at 17.9 Hz). The SSR itself conducts
+      ; With M950 W (config.g) the SSR's input goes off at once. On firmware without W it can stay
+      ; on for one PWM period (56 ms, out7 runs at 17.9 Hz). The SSR itself conducts
       ; on for up to half a mains cycle (10 ms): 150 ms covers both. Never G4 here,
       ; it waits for the end of all motion and would hold the emergency stop's trigger2.g.
       ; msUpTime (0..999) is one lookup, upTime + msUpTime would be two and can tear.
